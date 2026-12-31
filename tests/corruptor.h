@@ -8,11 +8,14 @@
 //
 #pragma once
 
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
 class ImageCorruptor final
 {
 public:
-
-    ImageCorruptor(PIMAGE_DOS_HEADER Header);
+    explicit ImageCorruptor(PIMAGE_DOS_HEADER Header);
 
     ~ImageCorruptor();
 

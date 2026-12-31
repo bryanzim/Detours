@@ -14,11 +14,9 @@
 
 static CPrivateStuff private_stuff = {
     DETOUR_SECTION_HEADER_DECLARE(sizeof(CPrivateStuff)),
-    {
-        (sizeof(CPrivateStuff) - sizeof(DETOUR_SECTION_HEADER)),
-        0,
-        TEST_PAYLOAD_GUID
-    },
+    { (sizeof(CPrivateStuff) - sizeof(DETOUR_SECTION_HEADER)),
+                             0,
+                             TEST_PAYLOAD_GUID },
     "Testing Payload 123"
 };
 

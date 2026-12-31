@@ -7,8 +7,12 @@
 //  Copyright (c) Microsoft Corporation.  All rights reserved.
 //
 #pragma once
+
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
 #include <string>
-#include <utility>
 
 struct TerminateOnScopeExit
 {
@@ -34,5 +38,5 @@ struct TerminateOnScopeExit
     }
 };
 
-HRESULT GetProcessFileName(HANDLE process, std::wstring& filename);
+HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename);
 HRESULT CreateSuspendedCopy(TerminateOnScopeExit& wrapper);

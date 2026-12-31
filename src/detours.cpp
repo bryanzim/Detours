@@ -8,11 +8,13 @@
 //
 
 
-//#define DETOUR_DEBUG 1
+// #define DETOUR_DEBUG 1
 #define DETOURS_INTERNAL
 #include "detours.h"
 
-#if DETOURS_VERSION != 0x4c0c1   // 0xMAJORcMINORcPATCH
+#include <cstring>
+
+#if DETOURS_VERSION != 0x4c0c1 // 0xMAJORcMINORcPATCH
 #error detours.h version mismatch
 #endif
 
@@ -29,26 +31,26 @@ int Detour_AssertExprWithFunctionName(int reportType, const char* filename, int 
     DWORD dwLastError = GetLastError();
     CHAR szModuleNameWithFunctionName[MAX_PATH * 2];
     szModuleNameWithFunctionName[0] = 0;
-    GetModuleFileNameA((HMODULE)&__ImageBase, szModuleNameWithFunctionName, ARRAYSIZE(szModuleNameWithFunctionName));
-    StringCchCatNA(szModuleNameWithFunctionName, ARRAYSIZE(szModuleNameWithFunctionName), ",", ARRAYSIZE(szModuleNameWithFunctionName) - strlen(szModuleNameWithFunctionName) - 1);
-    StringCchCatNA(szModuleNameWithFunctionName, ARRAYSIZE(szModuleNameWithFunctionName), FunctionName, ARRAYSIZE(szModuleNameWithFunctionName) - strlen(szModuleNameWithFunctionName) - 1);
+    GetModuleFileNameA(reinterpret_cast<HMODULE>(&__ImageBase), szModuleNameWithFunctionName, ARRAYSIZE(szModuleNameWithFunctionName));
+    StringCchCatNA(szModuleNameWithFunctionName, ARRAYSIZE(szModuleNameWithFunctionName), ",", ARRAYSIZE(szModuleNameWithFunctionName) - std::strlen(szModuleNameWithFunctionName) - 1);
+    StringCchCatNA(szModuleNameWithFunctionName, ARRAYSIZE(szModuleNameWithFunctionName), FunctionName, ARRAYSIZE(szModuleNameWithFunctionName) - std::strlen(szModuleNameWithFunctionName) - 1);
     SetLastError(dwLastError);
     nRet = _CrtDbgReport(reportType, filename, linenumber, szModuleNameWithFunctionName, msg);
     SetLastError(dwLastError);
     return nRet;
 }
-#endif// _DEBUG
+#endif // _DEBUG
 
 //////////////////////////////////////////////////////////////////////////////
 //
 struct _DETOUR_ALIGN
 {
 #if defined(DETOURS_ARM64) || defined(_M_ARM64EC)
-    BYTE    obTarget;
-    BYTE    obTrampoline;
+    BYTE obTarget;
+    BYTE obTrampoline;
 #else
-    BYTE    obTarget        : 3;
-    BYTE    obTrampoline    : 5;
+    BYTE obTarget : 3;
+    BYTE obTrampoline : 5;
 #endif
 };
 
@@ -62,44 +64,52 @@ C_ASSERT(sizeof(_DETOUR_ALIGN) == 1);
 //
 // Region reserved for system DLLs, which cannot be used for trampolines.
 //
-static PVOID    s_pSystemRegionLowerBound   = (PVOID)(ULONG_PTR)0x70000000;
-static PVOID    s_pSystemRegionUpperBound   = (PVOID)(ULONG_PTR)0x80000000;
+static PVOID s_pSystemRegionLowerBound = reinterpret_cast<PVOID>(static_cast<ULONG_PTR>(0x70000000));
+static PVOID s_pSystemRegionUpperBound = reinterpret_cast<PVOID>(static_cast<ULONG_PTR>(0x80000000));
 
 //////////////////////////////////////////////////////////////////////////////
 //
 static bool detour_is_imported(PBYTE pbCode, PBYTE pbAddress)
 {
     MEMORY_BASIC_INFORMATION mbi;
-    if ((VirtualQuery((PVOID)pbCode, &mbi, sizeof(mbi)) == 0) ||
-        (mbi.AllocationBase == NULL)) {
+    if ((VirtualQuery(reinterpret_cast<PVOID>(pbCode), &mbi, sizeof(mbi)) == 0) ||
+        (mbi.AllocationBase == nullptr))
+    {
         return false;
     }
-    __try {
-        PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)mbi.AllocationBase;
-        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
+    __try
+    {
+        PIMAGE_DOS_HEADER pDosHeader = static_cast<PIMAGE_DOS_HEADER>(mbi.AllocationBase);
+        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
+        {
             return false;
         }
 
-        PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                          pDosHeader->e_lfanew);
-        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+        PIMAGE_NT_HEADERS pNtHeader = reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                          pDosHeader->e_lfanew);
+        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+        {
             return false;
         }
 
-        if (pbAddress >= ((PBYTE)pDosHeader +
+        if (pbAddress >= (reinterpret_cast<PBYTE>(pDosHeader) +
                           pNtHeader->OptionalHeader
-                          .DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].VirtualAddress) &&
-            pbAddress < ((PBYTE)pDosHeader +
-                         pNtHeader->OptionalHeader
-                         .DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].VirtualAddress +
-                         pNtHeader->OptionalHeader
-                         .DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].Size)) {
+                              .DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT]
+                              .VirtualAddress) &&
+            (pbAddress < (reinterpret_cast<PBYTE>(pDosHeader) +
+                          pNtHeader->OptionalHeader
+                              .DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT]
+                              .VirtualAddress +
+                          pNtHeader->OptionalHeader
+                              .DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT]
+                              .Size)))
+        {
             return true;
         }
     }
-#pragma prefast(suppress:28940, "A bad pointer means this probably isn't a PE header.")
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+#pragma prefast(suppress : 28940, "A bad pointer means this probably isn't a PE header.")
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         return false;
     }
     return false;
@@ -107,29 +117,29 @@ static bool detour_is_imported(PBYTE pbCode, PBYTE pbAddress)
 
 inline ULONG_PTR detour_2gb_below(ULONG_PTR address)
 {
-    return (address > (ULONG_PTR)0x7ff80000) ? address - 0x7ff80000 : 0x80000;
+    return (address > static_cast<ULONG_PTR>(0x7ff80000)) ? address - 0x7ff80000 : 0x80000;
 }
 
 inline ULONG_PTR detour_2gb_above(ULONG_PTR address)
 {
 #if defined(DETOURS_64BIT)
-    return (address < (ULONG_PTR)0xffffffff80000000) ? address + 0x7ff80000 : (ULONG_PTR)0xfffffffffff80000;
+    return (address < static_cast<ULONG_PTR>(0xffffffff80000000)) ? address + 0x7ff80000 : static_cast<ULONG_PTR>(0xfffffffffff80000);
 #else
-    return (address < (ULONG_PTR)0x80000000) ? address + 0x7ff80000 : (ULONG_PTR)0xfff80000;
+    return (address < static_cast<ULONG_PTR>(0x80000000)) ? address + 0x7ff80000 : static_cast<ULONG_PTR>(0xfff80000);
 #endif
 }
 
 #ifdef DETOURS_X64
 static BOOL detour_is_ec_code(PBYTE pbCode)
 {
-    typedef BOOLEAN (NTAPI *PF_RTL_IS_EC_CODE)(_In_ DWORD64 CodePointer);
+    using PF_RTL_IS_EC_CODE = BOOLEAN(NTAPI*)(_In_ DWORD64 CodePointer);
 
-    DWORD dwLastError = GetLastError();
+    const DWORD dwLastError = GetLastError();
     HMODULE hKernel32 = GetModuleHandleW(L"kernel32.dll");
-    PF_RTL_IS_EC_CODE pfnRtlIsEcCode = hKernel32 != NULL
-        ? (PF_RTL_IS_EC_CODE)GetProcAddress(hKernel32, "RtlIsEcCode")
-        : NULL;
-    BOOL fEcCode = pfnRtlIsEcCode != NULL && pfnRtlIsEcCode((DWORD64)pbCode);
+    PF_RTL_IS_EC_CODE pfnRtlIsEcCode = hKernel32 != nullptr
+                                           ? reinterpret_cast<PF_RTL_IS_EC_CODE>(GetProcAddress(hKernel32, "RtlIsEcCode"))
+                                           : nullptr;
+    const BOOL fEcCode = (pfnRtlIsEcCode != nullptr) && pfnRtlIsEcCode(reinterpret_cast<DWORD64>(pbCode));
     SetLastError(dwLastError);
     return fEcCode;
 }
@@ -141,89 +151,99 @@ static BOOL detour_is_ec_code(PBYTE pbCode)
 
 struct _DETOUR_TRAMPOLINE
 {
-    BYTE            rbCode[30];     // target code + jmp to pbRemain
-    BYTE            cbCode;         // size of moved target code.
-    BYTE            cbCodeBreak;    // padding to make debugging easier.
-    BYTE            rbRestore[22];  // original target code.
-    BYTE            cbRestore;      // size of original target code.
-    BYTE            cbRestoreBreak; // padding to make debugging easier.
-    _DETOUR_ALIGN   rAlign[8];      // instruction alignment array.
-    PBYTE           pbRemain;       // first instruction after moved code. [free list]
-    PBYTE           pbDetour;       // first instruction of detour function.
+    BYTE rbCode[30];         // target code + jmp to pbRemain
+    BYTE cbCode;             // size of moved target code.
+    BYTE cbCodeBreak;        // padding to make debugging easier.
+    BYTE rbRestore[22];      // original target code.
+    BYTE cbRestore;          // size of original target code.
+    BYTE cbRestoreBreak;     // padding to make debugging easier.
+    _DETOUR_ALIGN rAlign[8]; // instruction alignment array.
+    PBYTE pbRemain;          // first instruction after moved code. [free list]
+    PBYTE pbDetour;          // first instruction of detour function.
 };
 
 C_ASSERT(sizeof(_DETOUR_TRAMPOLINE) == 72);
 
-enum {
+enum
+{
     SIZE_OF_JMP = 5
 };
 
 inline PBYTE detour_gen_jmp_immediate(PBYTE pbCode, PBYTE pbJmpVal)
 {
     PBYTE pbJmpSrc = pbCode + 5;
-    *pbCode++ = 0xE9;   // jmp +imm32
-    *((INT32*&)pbCode)++ = (INT32)(pbJmpVal - pbJmpSrc);
+    *pbCode++ = 0xE9; // jmp +imm32
+    *(reinterpret_cast<INT32*&>(pbCode))++ = static_cast<INT32>((pbJmpVal - pbJmpSrc));
     return pbCode;
 }
 
-inline PBYTE detour_gen_jmp_indirect(PBYTE pbCode, PBYTE *ppbJmpVal)
+inline PBYTE detour_gen_jmp_indirect(PBYTE pbCode, PBYTE* ppbJmpVal)
 {
-    *pbCode++ = 0xff;   // jmp [+imm32]
+    *pbCode++ = 0xff; // jmp [+imm32]
     *pbCode++ = 0x25;
-    *((INT32*&)pbCode)++ = (INT32)((PBYTE)ppbJmpVal);
+    *(reinterpret_cast<INT32*&>(pbCode))++ = reinterpret_cast<INT32>((reinterpret_cast<PBYTE>(ppbJmpVal)));
     return pbCode;
 }
 
 inline PBYTE detour_gen_brk(PBYTE pbCode, PBYTE pbLimit)
 {
-    while (pbCode < pbLimit) {
-        *pbCode++ = 0xcc;   // brk;
+    while (pbCode < pbLimit)
+    {
+        *pbCode++ = 0xcc; // brk;
     }
     return pbCode;
 }
 
-inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID *ppGlobals)
+inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID* ppGlobals)
 {
     PBYTE pbCodeOriginal;
 
-    if (pbCode == NULL) {
-        return NULL;
+    if (pbCode == nullptr)
+    {
+        return nullptr;
     }
-    if (ppGlobals != NULL) {
-        *ppGlobals = NULL;
+    if (ppGlobals != nullptr)
+    {
+        *ppGlobals = nullptr;
     }
 
     // First, skip over the import vector if there is one.
-    if (pbCode[0] == 0xff && pbCode[1] == 0x25) {   // jmp [imm32]
+    if ((pbCode[0] == 0xff) && (pbCode[1] == 0x25))
+    { // jmp [imm32]
         // Looks like an import alias jump, then get the code it points to.
-        PBYTE pbTarget = *(UNALIGNED PBYTE *)&pbCode[2];
-        if (detour_is_imported(pbCode, pbTarget)) {
-            PBYTE pbNew = *(UNALIGNED PBYTE *)pbTarget;
+        PBYTE pbTarget = *reinterpret_cast<UNALIGNED PBYTE*>(&pbCode[2]);
+        if (detour_is_imported(pbCode, pbTarget))
+        {
+            PBYTE pbNew = *reinterpret_cast<UNALIGNED PBYTE*>(pbTarget);
             DETOUR_TRACE(("%p->%p: skipped over import table.\n", pbCode, pbNew));
             pbCode = pbNew;
         }
     }
 
     // Then, skip over a patch jump
-    if (pbCode[0] == 0xeb) {   // jmp +imm8
-        PBYTE pbNew = pbCode + 2 + *(CHAR *)&pbCode[1];
+    if (pbCode[0] == 0xeb)
+    { // jmp +imm8
+        PBYTE pbNew = pbCode + 2 + *reinterpret_cast<CHAR*>(&pbCode[1]);
         DETOUR_TRACE(("%p->%p: skipped over short jump.\n", pbCode, pbNew));
         pbCode = pbNew;
         pbCodeOriginal = pbCode;
 
         // First, skip over the import vector if there is one.
-        if (pbCode[0] == 0xff && pbCode[1] == 0x25) {   // jmp [imm32]
+        if ((pbCode[0] == 0xff) && (pbCode[1] == 0x25))
+        { // jmp [imm32]
             // Looks like an import alias jump, then get the code it points to.
-            PBYTE pbTarget = *(UNALIGNED PBYTE *)&pbCode[2];
-            if (detour_is_imported(pbCode, pbTarget)) {
-                pbNew = *(UNALIGNED PBYTE *)pbTarget;
+            PBYTE pbTarget = *reinterpret_cast<UNALIGNED PBYTE*>(&pbCode[2]);
+            if (detour_is_imported(pbCode, pbTarget))
+            {
+                pbNew = *reinterpret_cast<UNALIGNED PBYTE*>(pbTarget);
                 DETOUR_TRACE(("%p->%p: skipped over import table.\n", pbCode, pbNew));
                 pbCode = pbNew;
             }
         }
         // Finally, skip over a long jump if it is the target of the patch jump.
-        else if (pbCode[0] == 0xe9) {   // jmp +imm32
-            pbNew = pbCode + 5 + *(UNALIGNED INT32 *)&pbCode[1];
+        else if (pbCode[0] == 0xe9)
+        { // jmp +imm32
+            pbNew = pbCode + 5 + *reinterpret_cast<UNALIGNED INT32*>(&pbCode[1]);
             DETOUR_TRACE(("%p->%p: skipped over long jump.\n", pbCode, pbNew));
             pbCode = pbNew;
 
@@ -235,128 +255,147 @@ inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID *ppGlobals)
             // padding in the base image. Ideally, we would detour at the target function, but
             // since it's patched it begins with a short jump (to padding) which isn't long
             // enough to hold the detour code bytes.
-            if (pbCode[0] == 0xff &&
-                pbCode[1] == 0x25 &&
-                *(UNALIGNED INT32 *)&pbCode[2] == (UNALIGNED INT32)(pbCode + 0x1000)) {   // jmp [eip+PAGE_SIZE-6]
+            if ((pbCode[0] == 0xff) &&
+                (pbCode[1] == 0x25) &&
+                (*reinterpret_cast<UNALIGNED INT32*>(&pbCode[2]) == reinterpret_cast<UNALIGNED INT32>((pbCode + 0x1000))))
+            { // jmp [eip+PAGE_SIZE-6]
 
                 DETOUR_TRACE(("%p->%p: OS patch encountered, reset back to long jump 5 bytes prior to target function.\n", pbCode, pbCodeOriginal));
                 pbCode = pbCodeOriginal;
             }
-
         }
     }
     return pbCode;
 }
 
 inline void detour_find_jmp_bounds(PBYTE pbCode,
-                                   PDETOUR_TRAMPOLINE *ppLower,
-                                   PDETOUR_TRAMPOLINE *ppUpper)
+                                   PDETOUR_TRAMPOLINE* ppLower,
+                                   PDETOUR_TRAMPOLINE* ppUpper)
 {
     // We have to place trampolines within +/- 2GB of code.
-    ULONG_PTR lo = detour_2gb_below((ULONG_PTR)pbCode);
-    ULONG_PTR hi = detour_2gb_above((ULONG_PTR)pbCode);
-    DETOUR_TRACE(("[%p..%p..%p]\n", (PVOID)lo, pbCode, (PVOID)hi));
+    ULONG_PTR lo = detour_2gb_below(reinterpret_cast<ULONG_PTR>(pbCode));
+    ULONG_PTR hi = detour_2gb_above(reinterpret_cast<ULONG_PTR>(pbCode));
+    DETOUR_TRACE(("[%p..%p..%p]\n", reinterpret_cast<PVOID>(lo), pbCode, reinterpret_cast<PVOID>(hi)));
 
     // And, within +/- 2GB of relative jmp targets.
-    if (pbCode[0] == 0xe9) {   // jmp +imm32
-        PBYTE pbNew = pbCode + 5 + *(UNALIGNED INT32 *)&pbCode[1];
+    if (pbCode[0] == 0xe9)
+    { // jmp +imm32
+        PBYTE pbNew = pbCode + 5 + *reinterpret_cast<UNALIGNED INT32*>(&pbCode[1]);
 
-        if (pbNew < pbCode) {
-            hi = detour_2gb_above((ULONG_PTR)pbNew);
+        if (pbNew < pbCode)
+        {
+            hi = detour_2gb_above(reinterpret_cast<ULONG_PTR>(pbNew));
         }
-        else {
-            lo = detour_2gb_below((ULONG_PTR)pbNew);
+        else
+        {
+            lo = detour_2gb_below(reinterpret_cast<ULONG_PTR>(pbNew));
         }
-        DETOUR_TRACE(("[%p..%p..%p] +imm32\n", (PVOID)lo, pbCode, (PVOID)hi));
+        DETOUR_TRACE(("[%p..%p..%p] +imm32\n", reinterpret_cast<PVOID>(lo), pbCode, reinterpret_cast<PVOID>(hi)));
     }
 
-    *ppLower = (PDETOUR_TRAMPOLINE)lo;
-    *ppUpper = (PDETOUR_TRAMPOLINE)hi;
+    *ppLower = reinterpret_cast<PDETOUR_TRAMPOLINE>(lo);
+    *ppUpper = reinterpret_cast<PDETOUR_TRAMPOLINE>(hi);
 }
 
 inline BOOL detour_does_code_end_function(PBYTE pbCode)
 {
-    if (pbCode[0] == 0xeb ||    // jmp +imm8
-        pbCode[0] == 0xe9 ||    // jmp +imm32
-        pbCode[0] == 0xe0 ||    // jmp eax
-        pbCode[0] == 0xc2 ||    // ret +imm8
-        pbCode[0] == 0xc3 ||    // ret
-        pbCode[0] == 0xcc) {    // brk
+    if ((pbCode[0] == 0xeb) || // jmp +imm8
+        (pbCode[0] == 0xe9) || // jmp +imm32
+        (pbCode[0] == 0xe0) || // jmp eax
+        (pbCode[0] == 0xc2) || // ret +imm8
+        (pbCode[0] == 0xc3) || // ret
+        (pbCode[0] == 0xcc))
+    { // brk
         return TRUE;
     }
-    else if (pbCode[0] == 0xf3 && pbCode[1] == 0xc3) {  // rep ret
+    else if ((pbCode[0] == 0xf3) && (pbCode[1] == 0xc3))
+    { // rep ret
         return TRUE;
     }
-    else if (pbCode[0] == 0xff && pbCode[1] == 0x25) {  // jmp [+imm32]
+    else if ((pbCode[0] == 0xff) && (pbCode[1] == 0x25))
+    { // jmp [+imm32]
         return TRUE;
     }
-    else if ((pbCode[0] == 0x26 ||      // jmp es:
-              pbCode[0] == 0x2e ||      // jmp cs:
-              pbCode[0] == 0x36 ||      // jmp ss:
-              pbCode[0] == 0x3e ||      // jmp ds:
-              pbCode[0] == 0x64 ||      // jmp fs:
-              pbCode[0] == 0x65) &&     // jmp gs:
-             pbCode[1] == 0xff &&       // jmp [+imm32]
-             pbCode[2] == 0x25) {
-        return TRUE;
-    }
+    else if (((pbCode[0] == 0x26) ||   // jmp es:
+              (pbCode[0] == 0x2e) ||   // jmp cs:
+              (pbCode[0] == 0x36) ||   // jmp ss:
+              (pbCode[0] == 0x3e) ||   // jmp ds:
+              (pbCode[0] == 0x64) ||   // jmp fs:
+              (pbCode[0] == 0x65)) && // jmp gs:
+             (pbCode[1] == 0xff) &&      // jmp [+imm32]
+             (pbCode[2] == 0x25))
+        {
+            return TRUE;
+        }
     return FALSE;
 }
 
 inline ULONG detour_is_code_filler(PBYTE pbCode)
 {
     // 1-byte through 11-byte NOPs.
-    if (pbCode[0] == 0x90) {
+    if (pbCode[0] == 0x90)
+    {
         return 1;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x90) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x90))
+    {
         return 2;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x00))
+    {
         return 3;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x40 &&
-        pbCode[3] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x40) &&
+        (pbCode[3] == 0x00))
+    {
         return 4;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x44 &&
-        pbCode[3] == 0x00 && pbCode[4] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x44) &&
+        (pbCode[3] == 0x00) && (pbCode[4] == 0x00))
+    {
         return 5;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x0F && pbCode[2] == 0x1F &&
-        pbCode[3] == 0x44 && pbCode[4] == 0x00 && pbCode[5] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x0F) && (pbCode[2] == 0x1F) &&
+        (pbCode[3] == 0x44) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00))
+    {
         return 6;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x80 &&
-        pbCode[3] == 0x00 && pbCode[4] == 0x00 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x80) &&
+        (pbCode[3] == 0x00) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00))
+    {
         return 7;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x84 &&
-        pbCode[3] == 0x00 && pbCode[4] == 0x00 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x84) &&
+        (pbCode[3] == 0x00) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00))
+    {
         return 8;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x0F && pbCode[2] == 0x1F &&
-        pbCode[3] == 0x84 && pbCode[4] == 0x00 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00 && pbCode[8] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x0F) && (pbCode[2] == 0x1F) &&
+        (pbCode[3] == 0x84) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00) && (pbCode[8] == 0x00))
+    {
         return 9;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x66 && pbCode[2] == 0x0F &&
-        pbCode[3] == 0x1F && pbCode[4] == 0x84 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00 && pbCode[8] == 0x00 &&
-        pbCode[9] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x66) && (pbCode[2] == 0x0F) &&
+        (pbCode[3] == 0x1F) && (pbCode[4] == 0x84) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00) && (pbCode[8] == 0x00) &&
+        (pbCode[9] == 0x00))
+    {
         return 10;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x66 && pbCode[2] == 0x66 &&
-        pbCode[3] == 0x0F && pbCode[4] == 0x1F && pbCode[5] == 0x84 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00 && pbCode[8] == 0x00 &&
-        pbCode[9] == 0x00 && pbCode[10] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x66) && (pbCode[2] == 0x66) &&
+        (pbCode[3] == 0x0F) && (pbCode[4] == 0x1F) && (pbCode[5] == 0x84) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00) && (pbCode[8] == 0x00) &&
+        (pbCode[9] == 0x00) && (pbCode[10] == 0x00))
+    {
         return 11;
     }
 
     // int 3.
-    if (pbCode[0] == 0xcc) {
+    if (pbCode[0] == 0xcc)
+    {
         return 1;
     }
     return 0;
@@ -374,24 +413,24 @@ struct _DETOUR_TRAMPOLINE
     // In practice 11 seems to be the limit.
 #ifdef _M_ARM64EC
     // ARM64 instructions can expand up to six times when relocated.
-    BYTE            rbCode[128];    // target code + jmp to pbRemain.
-    BYTE            cbCode;         // size of moved target code.
-    BYTE            cbCodeBreak[3]; // padding to make debugging easier.
-    BYTE            rbRestore[30];  // original target code.
-    BYTE            cbRestore;      // size of original target code.
-    BYTE            cbRestoreBreak[3]; // padding to make debugging easier.
+    BYTE rbCode[128];       // target code + jmp to pbRemain.
+    BYTE cbCode;            // size of moved target code.
+    BYTE cbCodeBreak[3];    // padding to make debugging easier.
+    BYTE rbRestore[30];     // original target code.
+    BYTE cbRestore;         // size of original target code.
+    BYTE cbRestoreBreak[3]; // padding to make debugging easier.
 #else
-    BYTE            rbCode[30];     // target code + jmp to pbRemain.
-    BYTE            cbCode;         // size of moved target code.
-    BYTE            cbCodeBreak;    // padding to make debugging easier.
-    BYTE            rbRestore[30];  // original target code.
-    BYTE            cbRestore;      // size of original target code.
-    BYTE            cbRestoreBreak; // padding to make debugging easier.
+    BYTE rbCode[30];     // target code + jmp to pbRemain.
+    BYTE cbCode;         // size of moved target code.
+    BYTE cbCodeBreak;    // padding to make debugging easier.
+    BYTE rbRestore[30];  // original target code.
+    BYTE cbRestore;      // size of original target code.
+    BYTE cbRestoreBreak; // padding to make debugging easier.
 #endif
-    _DETOUR_ALIGN   rAlign[8];      // instruction alignment array.
-    PBYTE           pbRemain;       // first instruction after moved code. [free list]
-    PBYTE           pbDetour;       // first instruction of detour function.
-    BYTE            rbCodeIn[8];    // jmp [pbDetour]
+    _DETOUR_ALIGN rAlign[8]; // instruction alignment array.
+    PBYTE pbRemain;          // first instruction after moved code. [free list]
+    PBYTE pbDetour;          // first instruction of detour function.
+    BYTE rbCodeIn[8];        // jmp [pbDetour]
 };
 
 #ifdef _M_ARM64EC
@@ -400,7 +439,8 @@ C_ASSERT(sizeof(_DETOUR_TRAMPOLINE) == 208);
 C_ASSERT(sizeof(_DETOUR_TRAMPOLINE) == 96);
 #endif
 
-enum {
+enum
+{
     SIZE_OF_JMP = 5,
 #ifdef _M_ARM64EC
     SIZE_OF_JMP_ARM64 = 12
@@ -410,70 +450,79 @@ enum {
 inline PBYTE detour_gen_jmp_immediate(PBYTE pbCode, PBYTE pbJmpVal)
 {
     PBYTE pbJmpSrc = pbCode + 5;
-    *pbCode++ = 0xE9;   // jmp +imm32
-    *((INT32*&)pbCode)++ = (INT32)(pbJmpVal - pbJmpSrc);
+    *pbCode++ = 0xE9; // jmp +imm32
+    *(reinterpret_cast<INT32*&>(pbCode))++ = static_cast<INT32>(pbJmpVal - pbJmpSrc);
     return pbCode;
 }
 
-inline PBYTE detour_gen_jmp_indirect(PBYTE pbCode, PBYTE *ppbJmpVal)
+inline PBYTE detour_gen_jmp_indirect(PBYTE pbCode, PBYTE* ppbJmpVal)
 {
     PBYTE pbJmpSrc = pbCode + 6;
-    *pbCode++ = 0xff;   // jmp [+imm32]
+    *pbCode++ = 0xff; // jmp [+imm32]
     *pbCode++ = 0x25;
-    *((INT32*&)pbCode)++ = (INT32)((PBYTE)ppbJmpVal - pbJmpSrc);
+    *(reinterpret_cast<INT32*&>(pbCode))++ = static_cast<INT32>(reinterpret_cast<PBYTE>(ppbJmpVal) - pbJmpSrc);
     return pbCode;
 }
 
 inline PBYTE detour_gen_brk(PBYTE pbCode, PBYTE pbLimit)
 {
-    while (pbCode < pbLimit) {
-        *pbCode++ = 0xcc;   // brk;
+    while (pbCode < pbLimit)
+    {
+        *pbCode++ = 0xcc; // brk;
     }
     return pbCode;
 }
 
-inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID *ppGlobals)
+inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID* ppGlobals)
 {
     PBYTE pbCodeOriginal;
 
-    if (pbCode == NULL) {
-        return NULL;
+    if (pbCode == nullptr)
+    {
+        return nullptr;
     }
-    if (ppGlobals != NULL) {
-        *ppGlobals = NULL;
+    if (ppGlobals != nullptr)
+    {
+        *ppGlobals = nullptr;
     }
 
     // First, skip over the import vector if there is one.
-    if (pbCode[0] == 0xff && pbCode[1] == 0x25) {   // jmp [+imm32]
+    if ((pbCode[0] == 0xff) && (pbCode[1] == 0x25))
+    { // jmp [+imm32]
         // Looks like an import alias jump, then get the code it points to.
-        PBYTE pbTarget = pbCode + 6 + *(UNALIGNED INT32 *)&pbCode[2];
-        if (detour_is_imported(pbCode, pbTarget)) {
-            PBYTE pbNew = *(UNALIGNED PBYTE *)pbTarget;
+        PBYTE pbTarget = pbCode + 6 + *reinterpret_cast<UNALIGNED INT32*>(&pbCode[2]);
+        if (detour_is_imported(pbCode, pbTarget))
+        {
+            PBYTE pbNew = *reinterpret_cast<UNALIGNED PBYTE*>(pbTarget);
             DETOUR_TRACE(("%p->%p: skipped over import table.\n", pbCode, pbNew));
             pbCode = pbNew;
         }
     }
 
     // Then, skip over a patch jump
-    if (pbCode[0] == 0xeb) {   // jmp +imm8
-        PBYTE pbNew = pbCode + 2 + *(CHAR *)&pbCode[1];
+    if (pbCode[0] == 0xeb)
+    { // jmp +imm8
+        PBYTE pbNew = pbCode + 2 + *reinterpret_cast<CHAR*>(&pbCode[1]);
         DETOUR_TRACE(("%p->%p: skipped over short jump.\n", pbCode, pbNew));
         pbCode = pbNew;
         pbCodeOriginal = pbCode;
 
         // First, skip over the import vector if there is one.
-        if (pbCode[0] == 0xff && pbCode[1] == 0x25) {   // jmp [+imm32]
+        if ((pbCode[0] == 0xff) && (pbCode[1] == 0x25))
+        { // jmp [+imm32]
             // Looks like an import alias jump, then get the code it points to.
-            PBYTE pbTarget = pbCode + 6 + *(UNALIGNED INT32 *)&pbCode[2];
-            if (detour_is_imported(pbCode, pbTarget)) {
-                pbNew = *(UNALIGNED PBYTE *)pbTarget;
+            PBYTE pbTarget = pbCode + 6 + *reinterpret_cast<UNALIGNED INT32*>(&pbCode[2]);
+            if (detour_is_imported(pbCode, pbTarget))
+            {
+                pbNew = *reinterpret_cast<UNALIGNED PBYTE*>(pbTarget);
                 DETOUR_TRACE(("%p->%p: skipped over import table.\n", pbCode, pbNew));
                 pbCode = pbNew;
             }
         }
         // Finally, skip over a long jump if it is the target of the patch jump.
-        else if (pbCode[0] == 0xe9) {   // jmp +imm32
-            pbNew = pbCode + 5 + *(UNALIGNED INT32 *)&pbCode[1];
+        else if (pbCode[0] == 0xe9)
+        { // jmp +imm32
+            pbNew = pbCode + 5 + *reinterpret_cast<UNALIGNED INT32*>(&pbCode[1]);
             DETOUR_TRACE(("%p->%p: skipped over long jump.\n", pbCode, pbNew));
             pbCode = pbNew;
 
@@ -484,9 +533,10 @@ inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID *ppGlobals)
             // If this is an OS patch, we want to detour at the point of the target function
             // in the base image. Since we need 5 bytes to perform the jump, detour at the
             // point of the long jump instead of the short jump at the start of the target.
-            if (pbCode[0] == 0xff &&
-                pbCode[1] == 0x25 &&
-                *(UNALIGNED INT32 *)&pbCode[2] == 0xFFA) {   // jmp [rip+PAGE_SIZE-6]
+            if ((pbCode[0] == 0xff) &&
+                (pbCode[1] == 0x25) &&
+                (*reinterpret_cast<UNALIGNED INT32*>(&pbCode[2]) == 0xFFA))
+            { // jmp [rip+PAGE_SIZE-6]
 
                 DETOUR_TRACE(("%p->%p: OS patch encountered, reset back to long jump 5 bytes prior to target function.\n", pbCode, pbCodeOriginal));
                 pbCode = pbCodeOriginal;
@@ -497,126 +547,148 @@ inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID *ppGlobals)
 }
 
 inline void detour_find_jmp_bounds(PBYTE pbCode,
-                                   PDETOUR_TRAMPOLINE *ppLower,
-                                   PDETOUR_TRAMPOLINE *ppUpper)
+                                   PDETOUR_TRAMPOLINE* ppLower,
+                                   PDETOUR_TRAMPOLINE* ppUpper)
 {
     // We have to place trampolines within +/- 2GB of code.
-    ULONG_PTR lo = detour_2gb_below((ULONG_PTR)pbCode);
-    ULONG_PTR hi = detour_2gb_above((ULONG_PTR)pbCode);
-    DETOUR_TRACE(("[%p..%p..%p]\n", (PVOID)lo, pbCode, (PVOID)hi));
+    ULONG_PTR lo = detour_2gb_below(reinterpret_cast<ULONG_PTR>(pbCode));
+    ULONG_PTR hi = detour_2gb_above(reinterpret_cast<ULONG_PTR>(pbCode));
+    DETOUR_TRACE(("[%p..%p..%p]\n", reinterpret_cast<PVOID>(lo), pbCode, reinterpret_cast<PVOID>(hi)));
 
     // And, within +/- 2GB of relative jmp vectors.
-    if (pbCode[0] == 0xff && pbCode[1] == 0x25) {   // jmp [+imm32]
-        PBYTE pbNew = pbCode + 6 + *(UNALIGNED INT32 *)&pbCode[2];
+    if ((pbCode[0] == 0xff) && (pbCode[1] == 0x25))
+    { // jmp [+imm32]
+        PBYTE pbNew = pbCode + 6 + *reinterpret_cast<UNALIGNED INT32*>(&pbCode[2]);
 
-        if (pbNew < pbCode) {
-            hi = detour_2gb_above((ULONG_PTR)pbNew);
+        if (pbNew < pbCode)
+        {
+            hi = detour_2gb_above(reinterpret_cast<ULONG_PTR>(pbNew));
         }
-        else {
-            lo = detour_2gb_below((ULONG_PTR)pbNew);
+        else
+        {
+            lo = detour_2gb_below(reinterpret_cast<ULONG_PTR>(pbNew));
         }
-        DETOUR_TRACE(("[%p..%p..%p] [+imm32]\n", (PVOID)lo, pbCode, (PVOID)hi));
+        DETOUR_TRACE(("[%p..%p..%p] [+imm32]\n", reinterpret_cast<PVOID>(lo), pbCode, reinterpret_cast<PVOID>(hi)));
     }
     // And, within +/- 2GB of relative jmp targets.
-    else if (pbCode[0] == 0xe9) {   // jmp +imm32
-        PBYTE pbNew = pbCode + 5 + *(UNALIGNED INT32 *)&pbCode[1];
+    else if (pbCode[0] == 0xe9)
+    { // jmp +imm32
+        PBYTE pbNew = pbCode + 5 + *reinterpret_cast<UNALIGNED INT32*>(&pbCode[1]);
 
-        if (pbNew < pbCode) {
-            hi = detour_2gb_above((ULONG_PTR)pbNew);
+        if (pbNew < pbCode)
+        {
+            hi = detour_2gb_above(reinterpret_cast<ULONG_PTR>(pbNew));
         }
-        else {
-            lo = detour_2gb_below((ULONG_PTR)pbNew);
+        else
+        {
+            lo = detour_2gb_below(reinterpret_cast<ULONG_PTR>(pbNew));
         }
-        DETOUR_TRACE(("[%p..%p..%p] +imm32\n", (PVOID)lo, pbCode, (PVOID)hi));
+        DETOUR_TRACE(("[%p..%p..%p] +imm32\n", reinterpret_cast<PVOID>(lo), pbCode, reinterpret_cast<PVOID>(hi)));
     }
 
-    *ppLower = (PDETOUR_TRAMPOLINE)lo;
-    *ppUpper = (PDETOUR_TRAMPOLINE)hi;
+    *ppLower = reinterpret_cast<PDETOUR_TRAMPOLINE>(lo);
+    *ppUpper = reinterpret_cast<PDETOUR_TRAMPOLINE>(hi);
 }
 
 inline BOOL detour_does_code_end_function(PBYTE pbCode)
 {
-    if (pbCode[0] == 0xeb ||    // jmp +imm8
-        pbCode[0] == 0xe9 ||    // jmp +imm32
-        pbCode[0] == 0xe0 ||    // jmp eax
-        pbCode[0] == 0xc2 ||    // ret +imm8
-        pbCode[0] == 0xc3 ||    // ret
-        pbCode[0] == 0xcc) {    // brk
+    if ((pbCode[0] == 0xeb) || // jmp +imm8
+        (pbCode[0] == 0xe9) || // jmp +imm32
+        (pbCode[0] == 0xe0) || // jmp eax
+        (pbCode[0] == 0xc2) || // ret +imm8
+        (pbCode[0] == 0xc3) || // ret
+        (pbCode[0] == 0xcc))
+    { // brk
         return TRUE;
     }
-    else if (pbCode[0] == 0xf3 && pbCode[1] == 0xc3) {  // rep ret
+    else if ((pbCode[0] == 0xf3) && (pbCode[1] == 0xc3))
+    { // rep ret
         return TRUE;
     }
-    else if (pbCode[0] == 0xff && pbCode[1] == 0x25) {  // jmp [+imm32]
+    else if ((pbCode[0] == 0xff) && (pbCode[1] == 0x25))
+    { // jmp [+imm32]
         return TRUE;
     }
-    else if ((pbCode[0] == 0x26 ||      // jmp es:
-              pbCode[0] == 0x2e ||      // jmp cs:
-              pbCode[0] == 0x36 ||      // jmp ss:
-              pbCode[0] == 0x3e ||      // jmp ds:
-              pbCode[0] == 0x64 ||      // jmp fs:
-              pbCode[0] == 0x65) &&     // jmp gs:
-             pbCode[1] == 0xff &&       // jmp [+imm32]
-             pbCode[2] == 0x25) {
-        return TRUE;
-    }
+    else if (((pbCode[0] == 0x26) ||   // jmp es:
+              (pbCode[0] == 0x2e) ||   // jmp cs:
+              (pbCode[0] == 0x36) ||   // jmp ss:
+              (pbCode[0] == 0x3e) ||   // jmp ds:
+              (pbCode[0] == 0x64) ||   // jmp fs:
+              (pbCode[0] == 0x65)) && // jmp gs:
+             (pbCode[1] == 0xff) &&      // jmp [+imm32]
+             (pbCode[2] == 0x25))
+        {
+            return TRUE;
+        }
     return FALSE;
 }
 
 inline ULONG detour_is_code_filler(PBYTE pbCode)
 {
     // 1-byte through 11-byte NOPs.
-    if (pbCode[0] == 0x90) {
+    if (pbCode[0] == 0x90)
+    {
         return 1;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x90) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x90))
+    {
         return 2;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x00))
+    {
         return 3;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x40 &&
-        pbCode[3] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x40) &&
+        (pbCode[3] == 0x00))
+    {
         return 4;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x44 &&
-        pbCode[3] == 0x00 && pbCode[4] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x44) &&
+        (pbCode[3] == 0x00) && (pbCode[4] == 0x00))
+    {
         return 5;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x0F && pbCode[2] == 0x1F &&
-        pbCode[3] == 0x44 && pbCode[4] == 0x00 && pbCode[5] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x0F) && (pbCode[2] == 0x1F) &&
+        (pbCode[3] == 0x44) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00))
+    {
         return 6;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x80 &&
-        pbCode[3] == 0x00 && pbCode[4] == 0x00 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x80) &&
+        (pbCode[3] == 0x00) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00))
+    {
         return 7;
     }
-    if (pbCode[0] == 0x0F && pbCode[1] == 0x1F && pbCode[2] == 0x84 &&
-        pbCode[3] == 0x00 && pbCode[4] == 0x00 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00) {
+    if ((pbCode[0] == 0x0F) && (pbCode[1] == 0x1F) && (pbCode[2] == 0x84) &&
+        (pbCode[3] == 0x00) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00))
+    {
         return 8;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x0F && pbCode[2] == 0x1F &&
-        pbCode[3] == 0x84 && pbCode[4] == 0x00 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00 && pbCode[8] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x0F) && (pbCode[2] == 0x1F) &&
+        (pbCode[3] == 0x84) && (pbCode[4] == 0x00) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00) && (pbCode[8] == 0x00))
+    {
         return 9;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x66 && pbCode[2] == 0x0F &&
-        pbCode[3] == 0x1F && pbCode[4] == 0x84 && pbCode[5] == 0x00 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00 && pbCode[8] == 0x00 &&
-        pbCode[9] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x66) && (pbCode[2] == 0x0F) &&
+        (pbCode[3] == 0x1F) && (pbCode[4] == 0x84) && (pbCode[5] == 0x00) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00) && (pbCode[8] == 0x00) &&
+        (pbCode[9] == 0x00))
+    {
         return 10;
     }
-    if (pbCode[0] == 0x66 && pbCode[1] == 0x66 && pbCode[2] == 0x66 &&
-        pbCode[3] == 0x0F && pbCode[4] == 0x1F && pbCode[5] == 0x84 &&
-        pbCode[6] == 0x00 && pbCode[7] == 0x00 && pbCode[8] == 0x00 &&
-        pbCode[9] == 0x00 && pbCode[10] == 0x00) {
+    if ((pbCode[0] == 0x66) && (pbCode[1] == 0x66) && (pbCode[2] == 0x66) &&
+        (pbCode[3] == 0x0F) && (pbCode[4] == 0x1F) && (pbCode[5] == 0x84) &&
+        (pbCode[6] == 0x00) && (pbCode[7] == 0x00) && (pbCode[8] == 0x00) &&
+        (pbCode[9] == 0x00) && (pbCode[10] == 0x00))
+    {
         return 11;
     }
 
     // int 3.
-    if (pbCode[0] == 0xcc) {
+    if (pbCode[0] == 0xcc)
+    {
         return 1;
     }
     return 0;
@@ -671,9 +743,9 @@ struct _DETOUR_TRAMPOLINE
     // if the caller thinks the target is in the same DLL, which changes
     // when we insert a detour.
     //
-    DETOUR_IA64_BUNDLE  bMovlTargetGp;  // Bundle which sets target GP
-    BYTE                rbCode[sizeof(DETOUR_IA64_BUNDLE)]; // moved bundle.
-    DETOUR_IA64_BUNDLE  bBrlRemainEip;  // Brl to pbRemain
+    DETOUR_IA64_BUNDLE bMovlTargetGp;        // Bundle which sets target GP
+    BYTE rbCode[sizeof(DETOUR_IA64_BUNDLE)]; // moved bundle.
+    DETOUR_IA64_BUNDLE bBrlRemainEip;        // Brl to pbRemain
     // This must be adjacent to bBranchIslands.
 
     // Each instruction in the moved bundle could be a IP-relative chk or branch or call.
@@ -682,52 +754,56 @@ struct _DETOUR_TRAMPOLINE
     DETOUR_IA64_BUNDLE bBranchIslands[DETOUR_IA64_INSTRUCTIONS_PER_BUNDLE];
 
     // Target of brl inserted in target function
-    DETOUR_IA64_BUNDLE  bAllocFrame;    // alloc frame
-    DETOUR_IA64_BUNDLE  bSave37to39;    // save r37, r38, r39.
-    DETOUR_IA64_BUNDLE  bSave34to36;    // save r34, r35, r36.
-    DETOUR_IA64_BUNDLE  bSaveGPto33;    // save gp, r32, r33.
-    DETOUR_IA64_BUNDLE  bMovlDetourGp;  // set detour GP.
-    DETOUR_IA64_BUNDLE  bCallDetour;    // call detour.
-    DETOUR_IA64_BUNDLE  bPopFrameGp;    // pop frame and restore gp.
-    DETOUR_IA64_BUNDLE  bReturn;        // return to caller.
+    DETOUR_IA64_BUNDLE bAllocFrame;   // alloc frame
+    DETOUR_IA64_BUNDLE bSave37to39;   // save r37, r38, r39.
+    DETOUR_IA64_BUNDLE bSave34to36;   // save r34, r35, r36.
+    DETOUR_IA64_BUNDLE bSaveGPto33;   // save gp, r32, r33.
+    DETOUR_IA64_BUNDLE bMovlDetourGp; // set detour GP.
+    DETOUR_IA64_BUNDLE bCallDetour;   // call detour.
+    DETOUR_IA64_BUNDLE bPopFrameGp;   // pop frame and restore gp.
+    DETOUR_IA64_BUNDLE bReturn;       // return to caller.
 
-    PLABEL_DESCRIPTOR   pldTrampoline;
+    PLABEL_DESCRIPTOR pldTrampoline;
 
-    BYTE                rbRestore[sizeof(DETOUR_IA64_BUNDLE)]; // original target bundle.
-    BYTE                cbRestore;      // size of original target code.
-    BYTE                cbCode;         // size of moved target code.
-    _DETOUR_ALIGN       rAlign[14];     // instruction alignment array.
-    PBYTE               pbRemain;       // first instruction after moved code. [free list]
-    PBYTE               pbDetour;       // first instruction of detour function.
-    PPLABEL_DESCRIPTOR  ppldDetour;     // [pbDetour,gpDetour]
-    PPLABEL_DESCRIPTOR  ppldTarget;     // [pbTarget,gpDetour]
+    BYTE rbRestore[sizeof(DETOUR_IA64_BUNDLE)]; // original target bundle.
+    BYTE cbRestore;                             // size of original target code.
+    BYTE cbCode;                                // size of moved target code.
+    _DETOUR_ALIGN rAlign[14];                   // instruction alignment array.
+    PBYTE pbRemain;                             // first instruction after moved code. [free list]
+    PBYTE pbDetour;                             // first instruction of detour function.
+    PPLABEL_DESCRIPTOR ppldDetour;              // [pbDetour,gpDetour]
+    PPLABEL_DESCRIPTOR ppldTarget;              // [pbTarget,gpDetour]
 };
 
 C_ASSERT(sizeof(DETOUR_IA64_BUNDLE) == 16);
 C_ASSERT(sizeof(_DETOUR_TRAMPOLINE) == 256 + DETOUR_IA64_INSTRUCTIONS_PER_BUNDLE * 16);
 
-enum {
+enum
+{
     SIZE_OF_JMP = sizeof(DETOUR_IA64_BUNDLE)
 };
 
-inline PBYTE detour_skip_jmp(PBYTE pPointer, PVOID *ppGlobals)
+inline PBYTE detour_skip_jmp(PBYTE pPointer, PVOID* ppGlobals)
 {
-    PBYTE pGlobals = NULL;
-    PBYTE pbCode = NULL;
+    PBYTE pGlobals = nullptr;
+    PBYTE pbCode = nullptr;
 
-    if (pPointer != NULL) {
+    if (pPointer != nullptr)
+    {
         PPLABEL_DESCRIPTOR ppld = (PPLABEL_DESCRIPTOR)pPointer;
-        pbCode = (PBYTE)ppld->EntryPoint;
-        pGlobals = (PBYTE)ppld->GlobalPointer;
+        pbCode = reinterpret_cast<PBYTE>(ppld->EntryPoint);
+        pGlobals = reinterpret_cast<PBYTE>(ppld->GlobalPointer);
     }
-    if (ppGlobals != NULL) {
+    if (ppGlobals != nullptr)
+    {
         *ppGlobals = pGlobals;
     }
-    if (pbCode == NULL) {
-        return NULL;
+    if (pbCode == nullptr)
+    {
+        return nullptr;
     }
 
-    DETOUR_IA64_BUNDLE *pb = (DETOUR_IA64_BUNDLE *)pbCode;
+    DETOUR_IA64_BUNDLE* pb = reinterpret_cast<DETOUR_IA64_BUNDLE*>(pbCode);
 
     // IA64 Local Import Jumps look like:
     //      addl   r2=ffffffff`ffe021c0, gp ;;
@@ -744,30 +820,34 @@ inline PBYTE detour_skip_jmp(PBYTE pPointer, PVOID *ppGlobals)
     //
 
     //                     002024000200100b
-    if ((pb[0].wide[0] & 0xfffffc000603ffff) == 0x002024000200100b &&
-        pb[0].wide[1] == 0x0004000000203008 &&
-        pb[1].wide[0] == 0x001014180420180a &&
-        pb[1].wide[1] == 0x07000830c0203008 &&
-        pb[2].wide[0] == 0x0000000100000010 &&
-        pb[2].wide[1] == 0x0080006000000200) {
+    if (((pb[0].wide[0] & 0xfffffc000603ffff) == 0x002024000200100b) &&
+        (pb[0].wide[1] == 0x0004000000203008) &&
+        (pb[1].wide[0] == 0x001014180420180a) &&
+        (pb[1].wide[1] == 0x07000830c0203008) &&
+        (pb[2].wide[0] == 0x0000000100000010) &&
+        (pb[2].wide[1] == 0x0080006000000200))
+    {
 
         ULONG64 offset =
-            ((pb[0].wide[0] & 0x0000000001fc0000) >> 18) |  // imm7b
-            ((pb[0].wide[0] & 0x000001ff00000000) >> 25) |  // imm9d
-            ((pb[0].wide[0] & 0x00000000f8000000) >> 11);   // imm5c
-        if (pb[0].wide[0] & 0x0000020000000000) {           // sign
+            ((pb[0].wide[0] & 0x0000000001fc0000) >> 18) | // imm7b
+            ((pb[0].wide[0] & 0x000001ff00000000) >> 25) | // imm9d
+            ((pb[0].wide[0] & 0x00000000f8000000) >> 11);  // imm5c
+        if (pb[0].wide[0] & 0x0000020000000000)
+        { // sign
             offset |= 0xffffffffffe00000;
         }
         PBYTE pbTarget = pGlobals + offset;
         DETOUR_TRACE(("%p: potential import jump, target=%p\n", pb, pbTarget));
 
-        if (detour_is_imported(pbCode, pbTarget) && *(PBYTE*)pbTarget != NULL) {
-            DETOUR_TRACE(("%p: is import jump, label=%p\n", pb, *(PBYTE *)pbTarget));
+        if (detour_is_imported(pbCode, pbTarget) && (*reinterpret_cast<PBYTE*>(pbTarget) != nullptr))
+        {
+            DETOUR_TRACE(("%p: is import jump, label=%p\n", pb, *reinterpret_cast<PBYTE*>(pbTarget)));
 
-            PPLABEL_DESCRIPTOR ppld = (PPLABEL_DESCRIPTOR)*(PBYTE *)pbTarget;
-            pbCode = (PBYTE)ppld->EntryPoint;
-            pGlobals = (PBYTE)ppld->GlobalPointer;
-            if (ppGlobals != NULL) {
+            PPLABEL_DESCRIPTOR ppld = (PPLABEL_DESCRIPTOR) * reinterpret_cast<PBYTE*>(pbTarget);
+            pbCode = reinterpret_cast<PBYTE>(ppld->EntryPoint);
+            pGlobals = reinterpret_cast<PBYTE>(ppld->GlobalPointer);
+            if (ppGlobals != nullptr)
+            {
                 *ppGlobals = pGlobals;
             }
         }
@@ -776,26 +856,23 @@ inline PBYTE detour_skip_jmp(PBYTE pPointer, PVOID *ppGlobals)
 }
 
 
-inline void detour_find_jmp_bounds(PBYTE pbCode,
-                                   PDETOUR_TRAMPOLINE *ppLower,
-                                   PDETOUR_TRAMPOLINE *ppUpper)
+inline void detour_find_jmp_bounds([[maybe_unused]] PBYTE pbCode,
+                                   PDETOUR_TRAMPOLINE* ppLower,
+                                   PDETOUR_TRAMPOLINE* ppUpper)
 {
-    (void)pbCode;
-    *ppLower = (PDETOUR_TRAMPOLINE)(ULONG_PTR)0x0000000000080000;
-    *ppUpper = (PDETOUR_TRAMPOLINE)(ULONG_PTR)0xfffffffffff80000;
+    *ppLower = (PDETOUR_TRAMPOLINE) static_cast<ULONG_PTR>(0x0000000000080000);
+    *ppUpper = (PDETOUR_TRAMPOLINE) static_cast<ULONG_PTR>(0xfffffffffff80000);
 }
 
-inline BOOL detour_does_code_end_function(PBYTE pbCode)
+inline BOOL detour_does_code_end_function([[maybe_unused]] PBYTE pbCode)
 {
     // Routine not needed on IA64.
-    (void)pbCode;
     return FALSE;
 }
 
-inline ULONG detour_is_code_filler(PBYTE pbCode)
+inline ULONG detour_is_code_filler([[maybe_unused]] PBYTE pbCode)
 {
     // Routine not needed on IA64.
-    (void)pbCode;
     return 0;
 }
 
@@ -806,64 +883,71 @@ inline ULONG detour_is_code_filler(PBYTE pbCode)
 struct _DETOUR_TRAMPOLINE
 {
     // A Thumb-2 instruction can be 2 or 4 bytes long.
-    BYTE            rbCode[62];     // target code + jmp to pbRemain
-    BYTE            cbCode;         // size of moved target code.
-    BYTE            cbCodeBreak;    // padding to make debugging easier.
-    BYTE            rbRestore[22];  // original target code.
-    BYTE            cbRestore;      // size of original target code.
-    BYTE            cbRestoreBreak; // padding to make debugging easier.
-    _DETOUR_ALIGN   rAlign[8];      // instruction alignment array.
-    PBYTE           pbRemain;       // first instruction after moved code. [free list]
-    PBYTE           pbDetour;       // first instruction of detour function.
+    BYTE rbCode[62];         // target code + jmp to pbRemain
+    BYTE cbCode;             // size of moved target code.
+    BYTE cbCodeBreak;        // padding to make debugging easier.
+    BYTE rbRestore[22];      // original target code.
+    BYTE cbRestore;          // size of original target code.
+    BYTE cbRestoreBreak;     // padding to make debugging easier.
+    _DETOUR_ALIGN rAlign[8]; // instruction alignment array.
+    PBYTE pbRemain;          // first instruction after moved code. [free list]
+    PBYTE pbDetour;          // first instruction of detour function.
 };
 
 C_ASSERT(sizeof(_DETOUR_TRAMPOLINE) == 104);
 
-enum {
+enum
+{
     SIZE_OF_JMP = 8
 };
 
 inline PBYTE align4(PBYTE pValue)
 {
-    return (PBYTE)(((ULONG)pValue) & ~(ULONG)3u);
+    return reinterpret_cast<PBYTE>((reinterpret_cast<ULONG>(pValue)) & ~static_cast<ULONG>(3u));
 }
 
 inline ULONG fetch_thumb_opcode(PBYTE pbCode)
 {
-    ULONG Opcode = *(UINT16 *)&pbCode[0];
-    if (Opcode >= 0xe800) {
-        Opcode = (Opcode << 16) | *(UINT16 *)&pbCode[2];
+    ULONG Opcode = *reinterpret_cast<UINT16*>(&pbCode[0]);
+    if (Opcode >= 0xe800)
+    {
+        Opcode = (Opcode << 16) | *reinterpret_cast<UINT16*>(&pbCode[2]);
     }
     return Opcode;
 }
 
-inline void write_thumb_opcode(PBYTE &pbCode, ULONG Opcode)
+inline void write_thumb_opcode(PBYTE& pbCode, ULONG Opcode)
 {
-    if (Opcode >= 0x10000) {
-        *((UINT16*&)pbCode)++ = Opcode >> 16;
+    if (Opcode >= 0x10000)
+    {
+        *(reinterpret_cast<UINT16*&>(pbCode))++ = Opcode >> 16;
     }
-    *((UINT16*&)pbCode)++ = (UINT16)Opcode;
+    *(reinterpret_cast<UINT16*&>(pbCode))++ = static_cast<UINT16>(Opcode);
 }
 
-PBYTE detour_gen_jmp_immediate(PBYTE pbCode, PBYTE *ppPool, PBYTE pbJmpVal)
+PBYTE detour_gen_jmp_immediate(PBYTE pbCode, PBYTE* ppPool, PBYTE pbJmpVal)
 {
     PBYTE pbLiteral;
-    if (ppPool != NULL) {
+    if (ppPool != nullptr)
+    {
         *ppPool = *ppPool - 4;
         pbLiteral = *ppPool;
     }
-    else {
+    else
+    {
         pbLiteral = align4(pbCode + 6);
     }
 
-    *((PBYTE*&)pbLiteral) = DETOURS_PBYTE_TO_PFUNC(pbJmpVal);
+    *(reinterpret_cast<PBYTE*&>(pbLiteral)) = DETOURS_PBYTE_TO_PFUNC(pbJmpVal);
     LONG delta = pbLiteral - align4(pbCode + 4);
 
-    write_thumb_opcode(pbCode, 0xf8dff000 | delta);     // LDR PC,[PC+n]
+    write_thumb_opcode(pbCode, 0xf8dff000 | delta); // LDR PC,[PC+n]
 
-    if (ppPool == NULL) {
-        if (((ULONG)pbCode & 2) != 0) {
-            write_thumb_opcode(pbCode, 0xdefe);         // BREAK
+    if (ppPool == nullptr)
+    {
+        if ((reinterpret_cast<ULONG>(pbCode) & 2) != 0)
+        {
+            write_thumb_opcode(pbCode, 0xdefe); // BREAK
         }
         pbCode += 4;
     }
@@ -872,39 +956,46 @@ PBYTE detour_gen_jmp_immediate(PBYTE pbCode, PBYTE *ppPool, PBYTE pbJmpVal)
 
 inline PBYTE detour_gen_brk(PBYTE pbCode, PBYTE pbLimit)
 {
-    while (pbCode < pbLimit) {
+    while (pbCode < pbLimit)
+    {
         write_thumb_opcode(pbCode, 0xdefe);
     }
     return pbCode;
 }
 
-inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID *ppGlobals)
+inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID* ppGlobals)
 {
-    if (pbCode == NULL) {
-        return NULL;
+    if (pbCode == nullptr)
+    {
+        return nullptr;
     }
-    if (ppGlobals != NULL) {
-        *ppGlobals = NULL;
+    if (ppGlobals != nullptr)
+    {
+        *ppGlobals = nullptr;
     }
 
     // Skip over the import jump if there is one.
-    pbCode = (PBYTE)DETOURS_PFUNC_TO_PBYTE(pbCode);
+    pbCode = reinterpret_cast<PBYTE>(DETOURS_PFUNC_TO_PBYTE(pbCode));
     ULONG Opcode = fetch_thumb_opcode(pbCode);
 
-    if ((Opcode & 0xfbf08f00) == 0xf2400c00) {          // movw r12,#xxxx
-        ULONG Opcode2 = fetch_thumb_opcode(pbCode+4);
+    if ((Opcode & 0xfbf08f00) == 0xf2400c00)
+    { // movw r12,#xxxx
+        ULONG Opcode2 = fetch_thumb_opcode(pbCode + 4);
 
-        if ((Opcode2 & 0xfbf08f00) == 0xf2c00c00) {      // movt r12,#xxxx
-            ULONG Opcode3 = fetch_thumb_opcode(pbCode+8);
-            if (Opcode3 == 0xf8dcf000) {                 // ldr  pc,[r12]
-                PBYTE pbTarget = (PBYTE)(((Opcode2 << 12) & 0xf7000000) |
-                                         ((Opcode2 <<  1) & 0x08000000) |
-                                         ((Opcode2 << 16) & 0x00ff0000) |
-                                         ((Opcode  >>  4) & 0x0000f700) |
-                                         ((Opcode  >> 15) & 0x00000800) |
-                                         ((Opcode  >>  0) & 0x000000ff));
-                if (detour_is_imported(pbCode, pbTarget)) {
-                    PBYTE pbNew = *(PBYTE *)pbTarget;
+        if ((Opcode2 & 0xfbf08f00) == 0xf2c00c00)
+        { // movt r12,#xxxx
+            ULONG Opcode3 = fetch_thumb_opcode(pbCode + 8);
+            if (Opcode3 == 0xf8dcf000)
+            { // ldr  pc,[r12]
+                PBYTE pbTarget = reinterpret_cast<PBYTE>(((Opcode2 << 12) & 0xf7000000) |
+                                                         ((Opcode2 << 1) & 0x08000000) |
+                                                         ((Opcode2 << 16) & 0x00ff0000) |
+                                                         ((Opcode >> 4) & 0x0000f700) |
+                                                         ((Opcode >> 15) & 0x00000800) |
+                                                         ((Opcode >> 0) & 0x000000ff));
+                if (detour_is_imported(pbCode, pbTarget))
+                {
+                    PBYTE pbNew = *reinterpret_cast<PBYTE*>(pbTarget);
                     pbNew = DETOURS_PFUNC_TO_PBYTE(pbNew);
                     DETOUR_TRACE(("%p->%p: skipped over import table.\n", pbCode, pbNew));
                     return pbNew;
@@ -916,31 +1007,34 @@ inline PBYTE detour_skip_jmp(PBYTE pbCode, PVOID *ppGlobals)
 }
 
 inline void detour_find_jmp_bounds(PBYTE pbCode,
-                                   PDETOUR_TRAMPOLINE *ppLower,
-                                   PDETOUR_TRAMPOLINE *ppUpper)
+                                   PDETOUR_TRAMPOLINE* ppLower,
+                                   PDETOUR_TRAMPOLINE* ppUpper)
 {
     // We have to place trampolines within +/- 2GB of code.
-    ULONG_PTR lo = detour_2gb_below((ULONG_PTR)pbCode);
-    ULONG_PTR hi = detour_2gb_above((ULONG_PTR)pbCode);
-    DETOUR_TRACE(("[%p..%p..%p]\n", (PVOID)lo, pbCode, (PVOID)hi));
+    ULONG_PTR lo = detour_2gb_below(reinterpret_cast<ULONG_PTR>(pbCode));
+    ULONG_PTR hi = detour_2gb_above(reinterpret_cast<ULONG_PTR>(pbCode));
+    DETOUR_TRACE(("[%p..%p..%p]\n", reinterpret_cast<PVOID>(lo), pbCode, reinterpret_cast<PVOID>(hi)));
 
-    *ppLower = (PDETOUR_TRAMPOLINE)lo;
-    *ppUpper = (PDETOUR_TRAMPOLINE)hi;
+    *ppLower = reinterpret_cast<PDETOUR_TRAMPOLINE>(lo);
+    *ppUpper = reinterpret_cast<PDETOUR_TRAMPOLINE>(hi);
 }
 
 
 inline BOOL detour_does_code_end_function(PBYTE pbCode)
 {
     ULONG Opcode = fetch_thumb_opcode(pbCode);
-    if ((Opcode & 0xffffff87) == 0x4700 ||          // bx <reg>
-        (Opcode & 0xf800d000) == 0xf0009000) {      // b <imm20>
+    if (((Opcode & 0xffffff87) == 0x4700) || // bx <reg>
+        ((Opcode & 0xf800d000) == 0xf0009000))
+    { // b <imm20>
         return TRUE;
     }
-    if ((Opcode & 0xffff8000) == 0xe8bd8000) {      // pop {...,pc}
+    if ((Opcode & 0xffff8000) == 0xe8bd8000)
+    { // pop {...,pc}
         __debugbreak();
         return TRUE;
     }
-    if ((Opcode & 0xffffff00) == 0x0000bd00) {      // pop {...,pc}
+    if ((Opcode & 0xffffff00) == 0x0000bd00)
+    { // pop {...,pc}
         __debugbreak();
         return TRUE;
     }
@@ -949,10 +1043,12 @@ inline BOOL detour_does_code_end_function(PBYTE pbCode)
 
 inline ULONG detour_is_code_filler(PBYTE pbCode)
 {
-    if (pbCode[0] == 0x00 && pbCode[1] == 0xbf) { // nop.
+    if ((pbCode[0] == 0x00) && (pbCode[1] == 0xbf))
+    { // nop.
         return 2;
     }
-    if (pbCode[0] == 0x00 && pbCode[1] == 0x00) { // zero-filled padding.
+    if ((pbCode[0] == 0x00) && (pbCode[1] == 0x00))
+    { // zero-filled padding.
         return 2;
     }
     return 0;
@@ -988,20 +1084,21 @@ struct _DETOUR_TRAMPOLINE
     //
     // The number is rounded up to 128. m_rbScratchDst should match this.
     //
-    BYTE            rbCode[128];    // target code + jmp to pbRemain
-    BYTE            cbCode;         // size of moved target code.
-    BYTE            cbCodeBreak[3]; // padding to make debugging easier.
-    BYTE            rbRestore[24];  // original target code.
-    BYTE            cbRestore;      // size of original target code.
-    BYTE            cbRestoreBreak[3]; // padding to make debugging easier.
-    _DETOUR_ALIGN   rAlign[8];      // instruction alignment array.
-    PBYTE           pbRemain;       // first instruction after moved code. [free list]
-    PBYTE           pbDetour;       // first instruction of detour function.
+    BYTE rbCode[128];        // target code + jmp to pbRemain
+    BYTE cbCode;             // size of moved target code.
+    BYTE cbCodeBreak[3];     // padding to make debugging easier.
+    BYTE rbRestore[24];      // original target code.
+    BYTE cbRestore;          // size of original target code.
+    BYTE cbRestoreBreak[3];  // padding to make debugging easier.
+    _DETOUR_ALIGN rAlign[8]; // instruction alignment array.
+    PBYTE pbRemain;          // first instruction after moved code. [free list]
+    PBYTE pbDetour;          // first instruction of detour function.
 };
 
 C_ASSERT(sizeof(_DETOUR_TRAMPOLINE) == 192);
 
-enum {
+enum
+{
     SIZE_OF_JMP = 12
 };
 
@@ -1011,17 +1108,19 @@ enum {
 
 inline ULONG fetch_opcode(PBYTE pbCode)
 {
-    return *(ULONG *)pbCode;
+    return *reinterpret_cast<ULONG*>(pbCode);
 }
 
-inline void write_opcode(PBYTE &pbCode, ULONG Opcode)
+inline void write_opcode(PBYTE& pbCode, ULONG Opcode)
 {
-    *(ULONG *)pbCode = Opcode;
+    *reinterpret_cast<ULONG*>(pbCode) = Opcode;
     pbCode += 4;
 }
 
-struct ARM64_INDIRECT_JMP {
-    struct {
+struct ARM64_INDIRECT_JMP
+{
+    struct
+    {
         ULONG Rd : 5;
         ULONG immhi : 19;
         ULONG iop : 5;
@@ -1029,7 +1128,8 @@ struct ARM64_INDIRECT_JMP {
         ULONG op : 1;
     } ardp;
 
-    struct {
+    struct
+    {
         ULONG Rt : 5;
         ULONG Rn : 5;
         ULONG imm : 12;
@@ -1044,10 +1144,12 @@ struct ARM64_INDIRECT_JMP {
 };
 
 #pragma warning(push)
-#pragma warning(disable:4201)
+#pragma warning(disable : 4201)
 
-union ARM64_INDIRECT_IMM {
-    struct {
+union ARM64_INDIRECT_IMM
+{
+    struct
+    {
         ULONG64 pad : 12;
         ULONG64 adrp_immlo : 2;
         ULONG64 adrp_immhi : 19;
@@ -1058,20 +1160,20 @@ union ARM64_INDIRECT_IMM {
 
 #pragma warning(pop)
 
-PBYTE detour_gen_jmp_indirect_arm64(BYTE *pbCode, ULONG64 *pbJmpVal)
+PBYTE detour_gen_jmp_indirect_arm64(BYTE* pbCode, ULONG64* pbJmpVal)
 {
     // adrp x17, [jmpval]
     // ldr x17, [x17, jmpval]
     // br x17
 
-    struct ARM64_INDIRECT_JMP *pIndJmp;
+    struct ARM64_INDIRECT_JMP* pIndJmp;
     union ARM64_INDIRECT_IMM jmpIndAddr;
 
-    jmpIndAddr.value = (((LONG64)pbJmpVal) & 0xFFFFFFFFFFFFF000) - 
-                       (((LONG64)pbCode) & 0xFFFFFFFFFFFFF000);
+    jmpIndAddr.value = ((reinterpret_cast<LONG64>(pbJmpVal)) & 0xFFFFFFFFFFFFF000) -
+                       ((reinterpret_cast<LONG64>(pbCode)) & 0xFFFFFFFFFFFFF000);
 
-    pIndJmp = (struct ARM64_INDIRECT_JMP *)pbCode;
-    pbCode = (BYTE *)(pIndJmp + 1);
+    pIndJmp = reinterpret_cast<ARM64_INDIRECT_JMP*>(pbCode);
+    pbCode = reinterpret_cast<BYTE*>(pIndJmp + 1);
 
     pIndJmp->ardp.Rd = 17;
     pIndJmp->ardp.immhi = jmpIndAddr.adrp_immhi;
@@ -1081,7 +1183,7 @@ PBYTE detour_gen_jmp_indirect_arm64(BYTE *pbCode, ULONG64 *pbJmpVal)
 
     pIndJmp->ldr.Rt = 17;
     pIndJmp->ldr.Rn = 17;
-    pIndJmp->ldr.imm = (((ULONG64)pbJmpVal) & 0xFFF) / 8;
+    pIndJmp->ldr.imm = ((reinterpret_cast<ULONG64>(pbJmpVal)) & 0xFFF) / 8;
     pIndJmp->ldr.opc = 1;
     pIndJmp->ldr.iop1 = 1;
     pIndJmp->ldr.V = 0;
@@ -1093,24 +1195,27 @@ PBYTE detour_gen_jmp_indirect_arm64(BYTE *pbCode, ULONG64 *pbJmpVal)
     return pbCode;
 }
 
-PBYTE detour_gen_jmp_immediate_arm64(PBYTE pbCode, PBYTE *ppPool, PBYTE pbJmpVal)
+PBYTE detour_gen_jmp_immediate_arm64(PBYTE pbCode, PBYTE* ppPool, PBYTE pbJmpVal)
 {
     PBYTE pbLiteral;
-    if (ppPool != NULL) {
+    if (ppPool != nullptr)
+    {
         *ppPool = *ppPool - 8;
         pbLiteral = *ppPool;
     }
-    else {
+    else
+    {
         pbLiteral = pbCode + 8;
     }
 
-    *((PBYTE*&)pbLiteral) = pbJmpVal;
-    LONG delta = (LONG)(pbLiteral - pbCode);
+    *(reinterpret_cast<PBYTE*&>(pbLiteral)) = pbJmpVal;
+    LONG delta = static_cast<LONG>(pbLiteral - pbCode);
 
-    write_opcode(pbCode, 0x58000011 | ((delta / 4) << 5));  // LDR X17,[PC+n]
-    write_opcode(pbCode, 0xd61f0000 | (17 << 5));           // BR X17
+    write_opcode(pbCode, 0x58000011 | ((delta / 4) << 5)); // LDR X17,[PC+n]
+    write_opcode(pbCode, 0xd61f0000 | (17 << 5));          // BR X17
 
-    if (ppPool == NULL) {
+    if (ppPool == nullptr)
+    {
         pbCode += 8;
     }
     return pbCode;
@@ -1118,7 +1223,8 @@ PBYTE detour_gen_jmp_immediate_arm64(PBYTE pbCode, PBYTE *ppPool, PBYTE pbJmpVal
 
 inline PBYTE detour_gen_brk_arm64(PBYTE pbCode, PBYTE pbLimit)
 {
-    while (pbCode < pbLimit) {
+    while (pbCode < pbLimit)
+    {
         write_opcode(pbCode, 0xd4100000 | (0xf000 << 5));
     }
     return pbCode;
@@ -1128,91 +1234,97 @@ inline INT64 detour_sign_extend(UINT64 value, UINT bits)
 {
     const UINT left = 64 - bits;
     const INT64 m1 = -1;
-    const INT64 wide = (INT64)(value << left);
+    const INT64 wide = static_cast<INT64>(value << left);
     const INT64 sign = (wide < 0) ? (m1 << bits) : 0;
     return value | sign;
 }
 
-inline PBYTE detour_skip_jmp_arm64(PBYTE pbCode, PVOID *ppGlobals)
+inline PBYTE detour_skip_jmp_arm64(PBYTE pbCode, PVOID* ppGlobals)
 {
-    if (pbCode == NULL) {
-        return NULL;
+    if (pbCode == nullptr)
+    {
+        return nullptr;
     }
-    if (ppGlobals != NULL) {
-        *ppGlobals = NULL;
+    if (ppGlobals != nullptr)
+    {
+        *ppGlobals = nullptr;
     }
 
     // Skip over the import jump if there is one.
-    pbCode = (PBYTE)pbCode;
+    pbCode = reinterpret_cast<PBYTE>(pbCode);
     ULONG Opcode = fetch_opcode(pbCode);
 
-    if ((Opcode & 0x9f00001f) == 0x90000010) {           // adrp  x16, IAT
+    if ((Opcode & 0x9f00001f) == 0x90000010)
+    { // adrp  x16, IAT
         ULONG Opcode2 = fetch_opcode(pbCode + 4);
 
-        if ((Opcode2 & 0xffe003ff) == 0xf9400210) {      // ldr   x16, [x16, IAT]
+        if ((Opcode2 & 0xffe003ff) == 0xf9400210)
+        { // ldr   x16, [x16, IAT]
             ULONG Opcode3 = fetch_opcode(pbCode + 8);
 
-            if (Opcode3 == 0xd61f0200) {                 // br    x16
+            if (Opcode3 == 0xd61f0200)
+            { // br    x16
 
-/* https://static.docs.arm.com/ddi0487/bb/DDI0487B_b_armv8_arm.pdf
-    The ADRP instruction shifts a signed, 21-bit immediate left by 12 bits, adds it to the value of the program counter with
-    the bottom 12 bits cleared to zero, and then writes the result to a general-purpose register. This permits the
-    calculation of the address at a 4KB aligned memory region. In conjunction with an ADD (immediate) instruction, or
-    a Load/Store instruction with a 12-bit immediate offset, this allows for the calculation of, or access to, any address
-    within +/- 4GB of the current PC.
+                /* https: //static.docs.arm.com/ddi0487/bb/DDI0487B_b_armv8_arm.pdf
+                    The ADRP instruction shifts a signed, 21-bit immediate left by 12 bits, adds it to the value of the program counter with
+                    the bottom 12 bits cleared to zero, and then writes the result to a general-purpose register. This permits the
+                    calculation of the address at a 4KB aligned memory region. In conjunction with an ADD (immediate) instruction, or
+                    a Load/Store instruction with a 12-bit immediate offset, this allows for the calculation of, or access to, any address
+                    within +/- 4GB of the current PC.
 
-PC-rel. addressing
-    This section describes the encoding of the PC-rel. addressing instruction class. The encodings in this section are
-    decoded from Data Processing -- Immediate on page C4-226.
-    Add/subtract (immediate)
-    This section describes the encoding of the Add/subtract (immediate) instruction class. The encodings in this section
-    are decoded from Data Processing -- Immediate on page C4-226.
-    Decode fields
-    Instruction page
-    op
-    0 ADR
-    1 ADRP
+                PC-rel. addressing
+                    This section describes the encoding of the PC-rel. addressing instruction class. The encodings in this section are
+                    decoded from Data Processing -- Immediate on page C4-226.
+                    Add/subtract (immediate)
+                    This section describes the encoding of the Add/subtract (immediate) instruction class. The encodings in this section
+                    are decoded from Data Processing -- Immediate on page C4-226.
+                    Decode fields
+                    Instruction page
+                    op
+                    0 ADR
+                    1 ADRP
 
-C6.2.10 ADRP
-    Form PC-relative address to 4KB page adds an immediate value that is shifted left by 12 bits, to the PC value to
-    form a PC-relative address, with the bottom 12 bits masked out, and writes the result to the destination register.
-    ADRP <Xd>, <label>
-    imm = SignExtend(immhi:immlo:Zeros(12), 64);
+                C6.2.10 ADRP
+                    Form PC-relative address to 4KB page adds an immediate value that is shifted left by 12 bits, to the PC value to
+                    form a PC-relative address, with the bottom 12 bits masked out, and writes the result to the destination register.
+                    ADRP <Xd>, <label>
+                    imm = SignExtend(immhi:immlo:Zeros(12), 64);
 
-    31  30 29 28 27 26 25 24 23 5    4 0
-    1   immlo  1  0  0  0  0  immhi  Rd
-         9             0
+                    31  30 29 28 27 26 25 24 23 5    4 0
+                    1   immlo  1  0  0  0  0  immhi  Rd
+                         9             0
 
-Rd is hardcoded as 0x10 above.
-Immediate is 21 signed bits split into 2 bits and 19 bits, and is scaled by 4K.
-*/
-                UINT64 const pageLow2 = (Opcode >> 29) & 3;
-                UINT64 const pageHigh19 = (Opcode >> 5) & ~(~0ui64 << 19);
-                INT64 const page = detour_sign_extend((pageHigh19 << 2) | pageLow2, 21) << 12;
+                Rd is hardcoded as 0x10 above.
+                Immediate is 21 signed bits split into 2 bits and 19 bits, and is scaled by 4K.
+                */
+                const UINT64 pageLow2 = (Opcode >> 29) & 3;
+                const UINT64 pageHigh19 = (Opcode >> 5) & ~(~0ui64 << 19);
+                const INT64 page = detour_sign_extend((pageHigh19 << 2) | pageLow2, 21) << 12;
 
-/* https://static.docs.arm.com/ddi0487/bb/DDI0487B_b_armv8_arm.pdf
+                /* https: //static.docs.arm.com/ddi0487/bb/DDI0487B_b_armv8_arm.pdf
 
-    C6.2.101 LDR (immediate)
-    Load Register (immediate) loads a word or doubleword from memory and writes it to a register. The address that is
-    used for the load is calculated from a base register and an immediate offset.
-    The Unsigned offset variant scales the immediate offset value by the size of the value accessed before adding it
-    to the base register value.
+                    C6.2.101 LDR (immediate)
+                    Load Register (immediate) loads a word or doubleword from memory and writes it to a register. The address that is
+                    used for the load is calculated from a base register and an immediate offset.
+                    The Unsigned offset variant scales the immediate offset value by the size of the value accessed before adding it
+                    to the base register value.
 
-Unsigned offset
-64-bit variant Applies when size == 11.
-    31 30 29 28  27 26 25 24  23 22  21   10   9 5   4 0
-     1  x  1  1   1  0  0  1   0  1  imm12      Rn    Rt
-         F             9        4              200    10
+                Unsigned offset
+                64-bit variant Applies when size == 11.
+                    31 30 29 28  27 26 25 24  23 22  21   10   9 5   4 0
+                     1  x  1  1   1  0  0  1   0  1  imm12      Rn    Rt
+                         F             9        4              200    10
 
-That is, two low 5 bit fields are registers, hardcoded as 0x10 and 0x10 << 5 above,
-then unsigned size-unscaled (8) 12-bit offset, then opcode bits 0xF94.
-*/
-                UINT64 const offset = ((Opcode2 >> 10) & ~(~0ui64 << 12)) << 3;
+                That is, two low 5 bit fields are registers, hardcoded as 0x10 and 0x10 << 5 above,
+                then unsigned size-unscaled (8) 12-bit offset, then opcode bits 0xF94.
+                */
+                const UINT64 offset = ((Opcode2 >> 10) & ~(~0ui64 << 12)) << 3;
 
-                PBYTE const pbTarget = (PBYTE)((ULONG64)pbCode & 0xfffffffffffff000ULL) + page + offset;
+                const PBYTE pbTarget = reinterpret_cast<PBYTE>(reinterpret_cast<ULONG64>(pbCode) & 0xfffffffffffff000ULL) + page + offset;
 
-                if (detour_is_imported(pbCode, pbTarget)) {
-                    PBYTE pbNew = *(PBYTE *)pbTarget;
+                if (detour_is_imported(pbCode, pbTarget))
+                {
+                    PBYTE pbNew = *reinterpret_cast<PBYTE*>(pbTarget);
                     DETOUR_TRACE(("%p->%p: skipped over import table.\n", pbCode, pbNew));
                     return pbNew;
                 }
@@ -1222,18 +1334,18 @@ then unsigned size-unscaled (8) 12-bit offset, then opcode bits 0xF94.
     return pbCode;
 }
 
-inline void detour_find_jmp_bounds_arm64(PBYTE pbCode, PDETOUR_TRAMPOLINE *ppLower, PDETOUR_TRAMPOLINE *ppUpper)
+inline void detour_find_jmp_bounds_arm64(PBYTE pbCode, PDETOUR_TRAMPOLINE* ppLower, PDETOUR_TRAMPOLINE* ppUpper)
 {
     // The encoding used by detour_gen_jmp_indirect_arm64 actually enables a
     // displacement of +/- 4GiB. In the future, this could be changed to
     // reflect that. For now, just reuse the x86 logic which is plenty.
 
-    ULONG_PTR lo = detour_2gb_below((ULONG_PTR)pbCode);
-    ULONG_PTR hi = detour_2gb_above((ULONG_PTR)pbCode);
-    DETOUR_TRACE(("[%p..%p..%p]\n", (PVOID)lo, pbCode, (PVOID)hi));
+    ULONG_PTR lo = detour_2gb_below(reinterpret_cast<ULONG_PTR>(pbCode));
+    ULONG_PTR hi = detour_2gb_above(reinterpret_cast<ULONG_PTR>(pbCode));
+    DETOUR_TRACE(("[%p..%p..%p]\n", reinterpret_cast<PVOID>(lo), pbCode, reinterpret_cast<PVOID>(hi)));
 
-    *ppLower = (PDETOUR_TRAMPOLINE)lo;
-    *ppUpper = (PDETOUR_TRAMPOLINE)hi;
+    *ppLower = reinterpret_cast<PDETOUR_TRAMPOLINE>(lo);
+    *ppUpper = reinterpret_cast<PDETOUR_TRAMPOLINE>(hi);
 }
 
 inline BOOL detour_is_code_os_patched(PBYTE pbCode)
@@ -1243,25 +1355,29 @@ inline BOOL detour_is_code_os_patched(PBYTE pbCode)
     // it must be jumping to an HPAT page containing ldr <reg> [PC+PAGE_SIZE-4], br <reg>.
     ULONG Opcode = fetch_opcode(pbCode);
 
-    if ((Opcode & 0xfc000000) != 0x14000000) {
+    if ((Opcode & 0xfc000000) != 0x14000000)
+    {
         return FALSE;
     }
     // The branch must be jumping forward if it's going into the HPAT.
     // Check that the sign bit is cleared.
-    if ((Opcode & 0x2000000) != 0) {
+    if ((Opcode & 0x2000000) != 0)
+    {
         return FALSE;
     }
-    ULONG Delta = (ULONG)((Opcode & 0x1FFFFFF) * 4);
+    ULONG Delta = static_cast<ULONG>((Opcode & 0x1FFFFFF) * 4);
     PBYTE BranchTarget = pbCode + Delta;
 
     // Now inspect the opcodes of the code we jumped to in order to determine if it's HPAT.
     ULONG HpatOpcode1 = fetch_opcode(BranchTarget);
     ULONG HpatOpcode2 = fetch_opcode(BranchTarget + 4);
 
-    if (HpatOpcode1 != 0x58008010) {    // ldr <reg> [PC+PAGE_SIZE]
+    if (HpatOpcode1 != 0x58008010)
+    { // ldr <reg> [PC+PAGE_SIZE]
         return FALSE;
     }
-    if (HpatOpcode2 != 0xd61f0200) {    // br <reg>
+    if (HpatOpcode2 != 0xd61f0200)
+    { // br <reg>
         return FALSE;
     }
     return TRUE;
@@ -1272,11 +1388,13 @@ inline BOOL detour_does_code_end_function_arm64(PBYTE pbCode)
     ULONG Opcode = fetch_opcode(pbCode);
     // When the OS has patched a function entry point, it will incorrectly
     // appear as though the function is just a single branch instruction.
-    if (detour_is_code_os_patched(pbCode)) {
+    if (detour_is_code_os_patched(pbCode))
+    {
         return FALSE;
     }
-    if ((Opcode & 0xffbffc1f) == 0xd61f0000 ||      // ret/br <reg>
-        (Opcode & 0xfc000000) == 0x14000000) {      // b <imm26>
+    if (((Opcode & 0xffbffc1f) == 0xd61f0000) || // ret/br <reg>
+        ((Opcode & 0xfc000000) == 0x14000000))
+    { // b <imm26>
         return TRUE;
     }
     return FALSE;
@@ -1284,33 +1402,39 @@ inline BOOL detour_does_code_end_function_arm64(PBYTE pbCode)
 
 inline ULONG detour_is_code_filler_arm64(PBYTE pbCode)
 {
-    if (*(ULONG *)pbCode == 0xd503201f) {   // nop.
+    if (*reinterpret_cast<ULONG*>(pbCode) == 0xd503201f)
+    { // nop.
         return 4;
     }
-    if (*(ULONG *)pbCode == 0x00000000) {   // zero-filled padding.
+    if (*reinterpret_cast<ULONG*>(pbCode) == 0x00000000)
+    { // zero-filled padding.
         return 4;
     }
     return 0;
 }
 
 #ifdef _M_ARM64EC
-inline PBYTE detour_skip_jmp_arm64ec(PBYTE pbCode, PVOID *ppGlobals, BOOL *pfArm64Ec)
+inline PBYTE detour_skip_jmp_arm64ec(PBYTE pbCode, PVOID* ppGlobals, BOOL* pfArm64Ec)
 {
-    if (pbCode == NULL) {
-        if (ppGlobals != NULL) {
-            *ppGlobals = NULL;
+    if (pbCode == nullptr)
+    {
+        if (ppGlobals != nullptr)
+        {
+            *ppGlobals = nullptr;
         }
-        if (pfArm64Ec != NULL) {
+        if (pfArm64Ec != nullptr)
+        {
             *pfArm64Ec = FALSE;
         }
-        return NULL;
+        return nullptr;
     }
 
     pbCode = detour_is_ec_code(pbCode)
-        ? detour_skip_jmp_arm64(pbCode, ppGlobals)
-        : detour_skip_jmp(pbCode, ppGlobals);
+                 ? detour_skip_jmp_arm64(pbCode, ppGlobals)
+                 : detour_skip_jmp(pbCode, ppGlobals);
 
-    if (pfArm64Ec != NULL) {
+    if (pfArm64Ec != nullptr)
+    {
         *pfArm64Ec = detour_is_ec_code(pbCode);
     }
     return pbCode;
@@ -1323,28 +1447,29 @@ inline PBYTE detour_skip_jmp_arm64ec(PBYTE pbCode, PVOID *ppGlobals, BOOL *pfArm
 //
 struct DETOUR_REGION
 {
-    ULONG               dwSignature;
-    DETOUR_REGION *     pNext;  // Next region in list of regions.
-    DETOUR_TRAMPOLINE * pFree;  // List of free trampolines in this region.
+    ULONG dwSignature;
+    DETOUR_REGION* pNext;     // Next region in list of regions.
+    DETOUR_TRAMPOLINE* pFree; // List of free trampolines in this region.
 #ifdef _M_ARM64EC
-    BOOL                fEcCode;
+    BOOL fEcCode;
 #endif
 };
-typedef DETOUR_REGION * PDETOUR_REGION;
+using PDETOUR_REGION = DETOUR_REGION*;
 
 const ULONG DETOUR_REGION_SIGNATURE = 'Rrtd';
 const ULONG DETOUR_REGION_SIZE = 0x10000;
-const ULONG DETOUR_TRAMPOLINES_PER_REGION = (DETOUR_REGION_SIZE
-                                             / sizeof(DETOUR_TRAMPOLINE)) - 1;
-static PDETOUR_REGION s_pRegions = NULL;            // List of all regions.
-static PDETOUR_REGION s_pRegion = NULL;             // Default region.
+const ULONG DETOUR_TRAMPOLINES_PER_REGION = (DETOUR_REGION_SIZE / sizeof(DETOUR_TRAMPOLINE)) - 1;
+static PDETOUR_REGION s_pRegions = nullptr; // List of all regions.
+static PDETOUR_REGION s_pRegion = nullptr;  // Default region.
 
 static DWORD detour_writable_trampoline_regions()
 {
     // Mark all of the regions as writable.
-    for (PDETOUR_REGION pRegion = s_pRegions; pRegion != NULL; pRegion = pRegion->pNext) {
+    for (PDETOUR_REGION pRegion = s_pRegions; pRegion != nullptr; pRegion = pRegion->pNext)
+    {
         DWORD dwOld;
-        if (!VirtualProtect(pRegion, DETOUR_REGION_SIZE, PAGE_EXECUTE_READWRITE, &dwOld)) {
+        if (!VirtualProtect(pRegion, DETOUR_REGION_SIZE, PAGE_EXECUTE_READWRITE, &dwOld))
+        {
             return GetLastError();
         }
     }
@@ -1356,7 +1481,8 @@ static void detour_runnable_trampoline_regions()
     HANDLE hProcess = GetCurrentProcess();
 
     // Mark all of the regions as executable.
-    for (PDETOUR_REGION pRegion = s_pRegions; pRegion != NULL; pRegion = pRegion->pNext) {
+    for (PDETOUR_REGION pRegion = s_pRegions; pRegion != nullptr; pRegion = pRegion->pNext)
+    {
         DWORD dwOld;
         VirtualProtect(pRegion, DETOUR_REGION_SIZE, PAGE_EXECUTE_READ, &dwOld);
         FlushInstructionCache(hProcess, pRegion, DETOUR_REGION_SIZE);
@@ -1366,8 +1492,9 @@ static void detour_runnable_trampoline_regions()
 static PBYTE detour_alloc_round_down_to_region(PBYTE pbTry)
 {
     // WinXP64 returns free areas that aren't REGION aligned to 32-bit applications.
-    ULONG_PTR extra = ((ULONG_PTR)pbTry) & (DETOUR_REGION_SIZE - 1);
-    if (extra != 0) {
+    const ULONG_PTR extra = (reinterpret_cast<ULONG_PTR>(pbTry)) & (DETOUR_REGION_SIZE - 1);
+    if (extra != 0)
+    {
         pbTry -= extra;
     }
     return pbTry;
@@ -1376,9 +1503,10 @@ static PBYTE detour_alloc_round_down_to_region(PBYTE pbTry)
 static PBYTE detour_alloc_round_up_to_region(PBYTE pbTry)
 {
     // WinXP64 returns free areas that aren't REGION aligned to 32-bit applications.
-    ULONG_PTR extra = ((ULONG_PTR)pbTry) & (DETOUR_REGION_SIZE - 1);
-    if (extra != 0) {
-        ULONG_PTR adjust = DETOUR_REGION_SIZE - extra;
+    const ULONG_PTR extra = (reinterpret_cast<ULONG_PTR>(pbTry)) & (DETOUR_REGION_SIZE - 1);
+    if (extra != 0)
+    {
+        const ULONG_PTR adjust = DETOUR_REGION_SIZE - extra;
         pbTry += adjust;
     }
     return pbTry;
@@ -1389,22 +1517,24 @@ static PBYTE detour_alloc_round_up_to_region(PBYTE pbTry)
 static PVOID detour_alloc_region(PBYTE pbTry, BOOL fEcCode)
 {
 #ifdef _M_ARM64EC
-    if (fEcCode) {
-        typedef PVOID (WINAPI *PF_VIRTUAL_ALLOC2)(HANDLE Process,
-                                                  PVOID BaseAddress,
-                                                  SIZE_T Size,
-                                                  ULONG AllocationType,
-                                                  ULONG PageProtection,
-                                                  MEM_EXTENDED_PARAMETER *ExtendedParameters,
-                                                  ULONG ParameterCount);
+    if (fEcCode)
+    {
+        using PF_VIRTUAL_ALLOC2 = PVOID(WINAPI*)(HANDLE Process,
+                                                 PVOID BaseAddress,
+                                                 SIZE_T Size,
+                                                 ULONG AllocationType,
+                                                 ULONG PageProtection,
+                                                 MEM_EXTENDED_PARAMETER * ExtendedParameters,
+                                                 ULONG ParameterCount);
 
         HMODULE hKernelBase = GetModuleHandleW(L"kernelbase.dll");
-        PF_VIRTUAL_ALLOC2 pfnVirtualAlloc2 = hKernelBase != NULL
-            ? (PF_VIRTUAL_ALLOC2)GetProcAddress(hKernelBase, "VirtualAlloc2")
-            : NULL;
-        if (pfnVirtualAlloc2 == NULL) {
+        PF_VIRTUAL_ALLOC2 pfnVirtualAlloc2 = hKernelBase != nullptr
+                                                 ? reinterpret_cast<PF_VIRTUAL_ALLOC2>(GetProcAddress(hKernelBase, "VirtualAlloc2"))
+                                                 : nullptr;
+        if (pfnVirtualAlloc2 == nullptr)
+        {
             SetLastError(ERROR_NOT_SUPPORTED);
-            return NULL;
+            return nullptr;
         }
 
         MEM_EXTENDED_PARAMETER parameter = {};
@@ -1434,42 +1564,49 @@ static PVOID detour_alloc_region_from_lo(PBYTE pbLo, PBYTE pbHi, BOOL fEcCode)
 
     DETOUR_TRACE((" Looking for free region in %p..%p from %p:\n", pbLo, pbHi, pbTry));
 
-    for (; pbTry < pbHi;) {
+    for (; pbTry < pbHi;)
+    {
         MEMORY_BASIC_INFORMATION mbi;
 
-        if (pbTry >= s_pSystemRegionLowerBound && pbTry <= s_pSystemRegionUpperBound) {
+        if ((pbTry >= s_pSystemRegionLowerBound) && (pbTry <= s_pSystemRegionUpperBound))
+        {
             // Skip region reserved for system DLLs, but preserve address space entropy.
             pbTry += 0x08000000;
             continue;
         }
 
         ZeroMemory(&mbi, sizeof(mbi));
-        if (!VirtualQuery(pbTry, &mbi, sizeof(mbi))) {
+        if (!VirtualQuery(pbTry, &mbi, sizeof(mbi)))
+        {
             break;
         }
 
         DETOUR_TRACE(("  Try %p => %p..%p %6lx\n",
                       pbTry,
                       mbi.BaseAddress,
-                      (PBYTE)mbi.BaseAddress + mbi.RegionSize - 1,
+                      reinterpret_cast<PBYTE>(mbi.BaseAddress) + mbi.RegionSize - 1,
                       mbi.State));
 
-        if (mbi.State == MEM_FREE && mbi.RegionSize >= DETOUR_REGION_SIZE) {
+        if ((mbi.State == MEM_FREE) && (mbi.RegionSize >= DETOUR_REGION_SIZE))
+        {
 
             PVOID pv = detour_alloc_region(pbTry, fEcCode);
-            if (pv != NULL) {
+            if (pv != nullptr)
+            {
                 return pv;
             }
-            else if (GetLastError() == ERROR_DYNAMIC_CODE_BLOCKED) {
-                return NULL;
+            else if (GetLastError() == ERROR_DYNAMIC_CODE_BLOCKED)
+            {
+                return nullptr;
             }
             pbTry += DETOUR_REGION_SIZE;
         }
-        else {
-            pbTry = detour_alloc_round_up_to_region((PBYTE)mbi.BaseAddress + mbi.RegionSize);
+        else
+        {
+            pbTry = detour_alloc_round_up_to_region(static_cast<PBYTE>(mbi.BaseAddress) + mbi.RegionSize);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 // Starting at pbHi, try to allocate a memory region, continue until pbLo.
@@ -1480,44 +1617,50 @@ static PVOID detour_alloc_region_from_hi(PBYTE pbLo, PBYTE pbHi, BOOL fEcCode)
 
     DETOUR_TRACE((" Looking for free region in %p..%p from %p:\n", pbLo, pbHi, pbTry));
 
-    for (; pbTry > pbLo;) {
+    for (; pbTry > pbLo;)
+    {
         MEMORY_BASIC_INFORMATION mbi;
 
         DETOUR_TRACE(("  Try %p\n", pbTry));
-        if (pbTry >= s_pSystemRegionLowerBound && pbTry <= s_pSystemRegionUpperBound) {
+        if ((pbTry >= s_pSystemRegionLowerBound) && (pbTry <= s_pSystemRegionUpperBound))
+        {
             // Skip region reserved for system DLLs, but preserve address space entropy.
             pbTry -= 0x08000000;
             continue;
         }
 
         ZeroMemory(&mbi, sizeof(mbi));
-        if (!VirtualQuery(pbTry, &mbi, sizeof(mbi))) {
+        if (!VirtualQuery(pbTry, &mbi, sizeof(mbi)))
+        {
             break;
         }
 
         DETOUR_TRACE(("  Try %p => %p..%p %6lx\n",
                       pbTry,
                       mbi.BaseAddress,
-                      (PBYTE)mbi.BaseAddress + mbi.RegionSize - 1,
+                      reinterpret_cast<PBYTE>(mbi.BaseAddress) + mbi.RegionSize - 1,
                       mbi.State));
 
-        if (mbi.State == MEM_FREE && mbi.RegionSize >= DETOUR_REGION_SIZE) {
+        if ((mbi.State == MEM_FREE) && (mbi.RegionSize >= DETOUR_REGION_SIZE))
+        {
 
             PVOID pv = detour_alloc_region(pbTry, fEcCode);
-            if (pv != NULL) {
+            if (pv != nullptr)
+            {
                 return pv;
             }
-            else if (GetLastError() == ERROR_DYNAMIC_CODE_BLOCKED) {
-                return NULL;
+            else if (GetLastError() == ERROR_DYNAMIC_CODE_BLOCKED)
+            {
+                return nullptr;
             }
             pbTry -= DETOUR_REGION_SIZE;
         }
-        else {
-            pbTry = detour_alloc_round_down_to_region((PBYTE)mbi.AllocationBase
-                                                      - DETOUR_REGION_SIZE);
+        else
+        {
+            pbTry = detour_alloc_round_down_to_region(static_cast<PBYTE>(mbi.AllocationBase) - DETOUR_REGION_SIZE);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 static PVOID detour_alloc_trampoline_allocate_new(PBYTE pbTarget,
@@ -1525,37 +1668,43 @@ static PVOID detour_alloc_trampoline_allocate_new(PBYTE pbTarget,
                                                   PDETOUR_TRAMPOLINE pHi,
                                                   BOOL fEcCode)
 {
-    PVOID pbTry = NULL;
+    PVOID pbTry = nullptr;
 
     // NB: We must always also start the search at an offset from pbTarget
     //     in order to maintain ASLR entropy.
 
 #if defined(DETOURS_64BIT)
     // Try looking 1GB below or lower.
-    if (pbTry == NULL && pbTarget > (PBYTE)0x40000000) {
-        pbTry = detour_alloc_region_from_hi((PBYTE)pLo, pbTarget - 0x40000000, fEcCode);
+    if ((pbTry == nullptr) && (pbTarget > reinterpret_cast<PBYTE>(0x40000000)))
+    {
+        pbTry = detour_alloc_region_from_hi(reinterpret_cast<PBYTE>(pLo), pbTarget - 0x40000000, fEcCode);
     }
     // Try looking 1GB above or higher.
-    if (pbTry == NULL && pbTarget < (PBYTE)0xffffffff40000000) {
-        pbTry = detour_alloc_region_from_lo(pbTarget + 0x40000000, (PBYTE)pHi, fEcCode);
+    if ((pbTry == nullptr) && (pbTarget < reinterpret_cast<PBYTE>(0xffffffff40000000)))
+    {
+        pbTry = detour_alloc_region_from_lo(pbTarget + 0x40000000, reinterpret_cast<PBYTE>(pHi), fEcCode);
     }
     // Try looking 1GB below or higher.
-    if (pbTry == NULL && pbTarget > (PBYTE)0x40000000) {
+    if ((pbTry == nullptr) && (pbTarget > reinterpret_cast<PBYTE>(0x40000000)))
+    {
         pbTry = detour_alloc_region_from_lo(pbTarget - 0x40000000, pbTarget, fEcCode);
     }
     // Try looking 1GB above or lower.
-    if (pbTry == NULL && pbTarget < (PBYTE)0xffffffff40000000) {
+    if ((pbTry == nullptr) && (pbTarget < reinterpret_cast<PBYTE>(0xffffffff40000000)))
+    {
         pbTry = detour_alloc_region_from_hi(pbTarget, pbTarget + 0x40000000, fEcCode);
     }
 #endif
 
     // Try anything below.
-    if (pbTry == NULL) {
-        pbTry = detour_alloc_region_from_hi((PBYTE)pLo, pbTarget, fEcCode);
+    if (pbTry == nullptr)
+    {
+        pbTry = detour_alloc_region_from_hi(reinterpret_cast<PBYTE>(pLo), pbTarget, fEcCode);
     }
     // try anything above.
-    if (pbTry == NULL) {
-        pbTry = detour_alloc_region_from_lo(pbTarget, (PBYTE)pHi, fEcCode);
+    if (pbTry == nullptr)
+    {
+        pbTry = detour_alloc_region_from_lo(pbTarget, reinterpret_cast<PBYTE>(pHi), fEcCode);
     }
 
     return pbTry;
@@ -1567,26 +1716,29 @@ PVOID WINAPI DetourAllocateRegionWithinJumpBounds(_In_ LPCVOID pbTarget,
     PDETOUR_TRAMPOLINE pLo;
     PDETOUR_TRAMPOLINE pHi;
 #ifdef _M_ARM64EC
-    BOOL fEcCode = detour_is_ec_code((PBYTE)pbTarget);
-    if (fEcCode) {
-        detour_find_jmp_bounds_arm64((PBYTE)pbTarget, &pLo, &pHi);
+    BOOL fEcCode = detour_is_ec_code(reinterpret_cast<PBYTE>(const_cast<PVOID>(pbTarget)));
+    if (fEcCode)
+    {
+        detour_find_jmp_bounds_arm64(reinterpret_cast<PBYTE>(const_cast<PVOID>(pbTarget)), &pLo, &pHi);
     }
-    else {
-        detour_find_jmp_bounds((PBYTE)pbTarget, &pLo, &pHi);
+    else
+    {
+        detour_find_jmp_bounds(reinterpret_cast<PBYTE>(const_cast<PVOID>(pbTarget)), &pLo, &pHi);
     }
 #elif defined(DETOURS_ARM64)
     BOOL fEcCode = FALSE;
-    detour_find_jmp_bounds_arm64((PBYTE)pbTarget, &pLo, &pHi);
+    detour_find_jmp_bounds_arm64(reinterpret_cast<PBYTE>(const_cast<PVOID>(pbTarget)), &pLo, &pHi);
 #else
-    BOOL fEcCode = FALSE;
-    detour_find_jmp_bounds((PBYTE)pbTarget, &pLo, &pHi);
+    const BOOL fEcCode = FALSE;
+    detour_find_jmp_bounds(reinterpret_cast<PBYTE>(const_cast<PVOID>(pbTarget)), &pLo, &pHi);
 #endif
 
-    PVOID pbNewlyAllocated = detour_alloc_trampoline_allocate_new((PBYTE)pbTarget, pLo, pHi, fEcCode);
-    if (pbNewlyAllocated == NULL) {
+    PVOID pbNewlyAllocated = detour_alloc_trampoline_allocate_new(reinterpret_cast<PBYTE>(const_cast<PVOID>(pbTarget)), pLo, pHi, fEcCode);
+    if (pbNewlyAllocated == nullptr)
+    {
         DETOUR_TRACE(("Couldn't find available memory region!\n"));
         *pcbAllocatedSize = 0;
-        return NULL;
+        return nullptr;
     }
 
     *pcbAllocatedSize = DETOUR_REGION_SIZE;
@@ -1607,10 +1759,12 @@ static PDETOUR_TRAMPOLINE detour_alloc_trampoline(PBYTE pbTarget, BOOL fEcCode)
     PDETOUR_TRAMPOLINE pHi;
 
 #ifdef _M_ARM64EC
-    if (fEcCode) {
+    if (fEcCode)
+    {
         detour_find_jmp_bounds_arm64(pbTarget, &pLo, &pHi);
     }
-    else {
+    else
+    {
         detour_find_jmp_bounds(pbTarget, &pLo, &pHi);
     }
 #elif defined(DETOURS_ARM64)
@@ -1619,41 +1773,47 @@ static PDETOUR_TRAMPOLINE detour_alloc_trampoline(PBYTE pbTarget, BOOL fEcCode)
     detour_find_jmp_bounds(pbTarget, &pLo, &pHi);
 #endif
 
-    PDETOUR_TRAMPOLINE pTrampoline = NULL;
+    PDETOUR_TRAMPOLINE pTrampoline = nullptr;
 
     // Insure that there is a default region.
-    if (s_pRegion == NULL && s_pRegions != NULL) {
+    if ((s_pRegion == nullptr) && (s_pRegions != nullptr))
+    {
         s_pRegion = s_pRegions;
     }
 
 #ifdef _M_ARM64EC
-    if (s_pRegion != NULL && s_pRegion->fEcCode != fEcCode) {
-        s_pRegion = NULL;
+    if ((s_pRegion != nullptr) && (s_pRegion->fEcCode != fEcCode))
+    {
+        s_pRegion = nullptr;
     }
 #endif
 
     // First check the default region for an valid free block.
-    if (s_pRegion != NULL && s_pRegion->pFree != NULL &&
-        s_pRegion->pFree >= pLo && s_pRegion->pFree <= pHi) {
+    if ((s_pRegion != nullptr) && (s_pRegion->pFree != nullptr) &&
+        (s_pRegion->pFree >= pLo) && (s_pRegion->pFree <= pHi))
+    {
 
-      found_region:
+    found_region:
         pTrampoline = s_pRegion->pFree;
         // do a last sanity check on region.
-        if (pTrampoline < pLo || pTrampoline > pHi) {
-            return NULL;
+        if ((pTrampoline < pLo) || (pTrampoline > pHi))
+        {
+            return nullptr;
         }
-        s_pRegion->pFree = (PDETOUR_TRAMPOLINE)pTrampoline->pbRemain;
-        memset(pTrampoline, 0xcc, sizeof(*pTrampoline));
+        s_pRegion->pFree = reinterpret_cast<PDETOUR_TRAMPOLINE>(pTrampoline->pbRemain);
+        std::memset(pTrampoline, 0xcc, sizeof(*pTrampoline));
         return pTrampoline;
     }
 
     // Then check the existing regions for a valid free block.
-    for (s_pRegion = s_pRegions; s_pRegion != NULL; s_pRegion = s_pRegion->pNext) {
-        if (s_pRegion != NULL && s_pRegion->pFree != NULL &&
+    for (s_pRegion = s_pRegions; s_pRegion != nullptr; s_pRegion = s_pRegion->pNext)
+    {
+        if ((s_pRegion != nullptr) && (s_pRegion->pFree != nullptr) &&
 #ifdef _M_ARM64EC
-            s_pRegion->fEcCode == fEcCode &&
+            (s_pRegion->fEcCode == fEcCode) &&
 #endif
-            s_pRegion->pFree >= pLo && s_pRegion->pFree <= pHi) {
+            (s_pRegion->pFree >= pLo) && (s_pRegion->pFree <= pHi))
+        {
             goto found_region;
         }
     }
@@ -1662,63 +1822,67 @@ static PDETOUR_TRAMPOLINE detour_alloc_trampoline(PBYTE pbTarget, BOOL fEcCode)
 
     // Round pbTarget down to 64KB block.
     // /RTCc RuntimeChecks breaks PtrToUlong.
-    pbTarget = pbTarget - (ULONG)((ULONG_PTR)pbTarget & 0xffff);
+    pbTarget = pbTarget - static_cast<ULONG>(reinterpret_cast<ULONG_PTR>(pbTarget) & 0xffff);
 
     PVOID pbNewlyAllocated =
         detour_alloc_trampoline_allocate_new(pbTarget, pLo, pHi, fEcCode);
-    if (pbNewlyAllocated != NULL) {
-        s_pRegion = (DETOUR_REGION*)pbNewlyAllocated;
+    if (pbNewlyAllocated != nullptr)
+    {
+        s_pRegion = static_cast<DETOUR_REGION*>(pbNewlyAllocated);
         s_pRegion->dwSignature = DETOUR_REGION_SIGNATURE;
-        s_pRegion->pFree = NULL;
+        s_pRegion->pFree = nullptr;
 #ifdef _M_ARM64EC
         s_pRegion->fEcCode = fEcCode;
 #endif
         s_pRegion->pNext = s_pRegions;
         s_pRegions = s_pRegion;
         DETOUR_TRACE(("  Allocated region %p..%p\n\n",
-                      s_pRegion, ((PBYTE)s_pRegion) + DETOUR_REGION_SIZE - 1));
+                      s_pRegion, (reinterpret_cast<PBYTE>(s_pRegion)) + DETOUR_REGION_SIZE - 1));
 
         // Put everything but the first trampoline on the free list.
-        PBYTE pFree = NULL;
-        pTrampoline = ((PDETOUR_TRAMPOLINE)s_pRegion) + 1;
-        for (int i = DETOUR_TRAMPOLINES_PER_REGION - 1; i > 1; i--) {
+        PBYTE pFree = nullptr;
+        pTrampoline = (reinterpret_cast<PDETOUR_TRAMPOLINE>(s_pRegion)) + 1;
+        for (int i = DETOUR_TRAMPOLINES_PER_REGION - 1; i > 1; --i)
+        {
             pTrampoline[i].pbRemain = pFree;
-            pFree = (PBYTE)&pTrampoline[i];
+            pFree = reinterpret_cast<PBYTE>(&pTrampoline[i]);
         }
-        s_pRegion->pFree = (PDETOUR_TRAMPOLINE)pFree;
+        s_pRegion->pFree = reinterpret_cast<PDETOUR_TRAMPOLINE>(pFree);
         goto found_region;
     }
 
     DETOUR_TRACE(("Couldn't find available memory region!\n"));
-    return NULL;
+    return nullptr;
 }
 
 static void detour_free_trampoline(PDETOUR_TRAMPOLINE pTrampoline)
 {
-    PDETOUR_REGION pRegion = (PDETOUR_REGION)
-        ((ULONG_PTR)pTrampoline & ~(ULONG_PTR)0xffff);
+    PDETOUR_REGION pRegion = reinterpret_cast<PDETOUR_REGION>((reinterpret_cast<ULONG_PTR>(pTrampoline) & ~static_cast<ULONG_PTR>(0xffff)));
 
-    memset(pTrampoline, 0, sizeof(*pTrampoline));
-    pTrampoline->pbRemain = (PBYTE)pRegion->pFree;
+    std::memset(pTrampoline, 0, sizeof(*pTrampoline));
+    pTrampoline->pbRemain = reinterpret_cast<PBYTE>(pRegion->pFree);
     pRegion->pFree = pTrampoline;
 }
 
 static BOOL detour_is_region_empty(PDETOUR_REGION pRegion)
 {
     // Stop if the region isn't a region (this would be bad).
-    if (pRegion->dwSignature != DETOUR_REGION_SIGNATURE) {
+    if (pRegion->dwSignature != DETOUR_REGION_SIGNATURE)
+    {
         return FALSE;
     }
 
-    PBYTE pbRegionBeg = (PBYTE)pRegion;
-    PBYTE pbRegionLim  = pbRegionBeg + DETOUR_REGION_SIZE;
+    PBYTE pbRegionBeg = reinterpret_cast<PBYTE>(pRegion);
+    PBYTE pbRegionLim = pbRegionBeg + DETOUR_REGION_SIZE;
 
     // Stop if any of the trampolines aren't free.
-    PDETOUR_TRAMPOLINE pTrampoline = ((PDETOUR_TRAMPOLINE)pRegion) + 1;
-    for (int i = 0; i < DETOUR_TRAMPOLINES_PER_REGION; i++) {
-        if (pTrampoline[i].pbRemain != NULL &&
-            (pTrampoline[i].pbRemain < pbRegionBeg ||
-             pTrampoline[i].pbRemain >= pbRegionLim)) {
+    PDETOUR_TRAMPOLINE pTrampoline = (reinterpret_cast<PDETOUR_TRAMPOLINE>(pRegion)) + 1;
+    for (int i = 0; i < DETOUR_TRAMPOLINES_PER_REGION; ++i)
+    {
+        if ((pTrampoline[i].pbRemain != nullptr) &&
+            ((pTrampoline[i].pbRemain < pbRegionBeg) ||
+             (pTrampoline[i].pbRemain >= pbRegionLim)))
+        {
             return FALSE;
         }
     }
@@ -1729,17 +1893,20 @@ static BOOL detour_is_region_empty(PDETOUR_REGION pRegion)
 
 static void detour_free_unused_trampoline_regions()
 {
-    PDETOUR_REGION *ppRegionBase = &s_pRegions;
+    PDETOUR_REGION* ppRegionBase = &s_pRegions;
     PDETOUR_REGION pRegion = s_pRegions;
 
-    while (pRegion != NULL) {
-        if (detour_is_region_empty(pRegion)) {
+    while (pRegion != nullptr)
+    {
+        if (detour_is_region_empty(pRegion))
+        {
             *ppRegionBase = pRegion->pNext;
 
             VirtualFree(pRegion, 0, MEM_RELEASE);
-            s_pRegion = NULL;
+            s_pRegion = nullptr;
         }
-        else {
+        else
+        {
             ppRegionBase = &pRegion->pNext;
         }
         pRegion = *ppRegionBase;
@@ -1750,55 +1917,56 @@ static void detour_free_unused_trampoline_regions()
 //
 struct DetourThread
 {
-    DetourThread *      pNext;
-    HANDLE              hThread;
+    DetourThread* pNext;
+    HANDLE hThread;
 };
 
 struct DetourOperation
 {
-    DetourOperation *   pNext;
-    BOOL                fIsRemove;
+    DetourOperation* pNext;
+    BOOL fIsRemove;
 #ifdef _M_ARM64EC
-    BOOL                fTargetArm64Ec;
+    BOOL fTargetArm64Ec;
 #endif
-    PBYTE *             ppbPointer;
-    PBYTE               pbTarget;
-    PDETOUR_TRAMPOLINE  pTrampoline;
-    ULONG               dwPerm;
+    PBYTE* ppbPointer;
+    PBYTE pbTarget;
+    PDETOUR_TRAMPOLINE pTrampoline;
+    ULONG dwPerm;
 };
 
-static BOOL                 s_fIgnoreTooSmall       = FALSE;
-static BOOL                 s_fRetainRegions        = FALSE;
+static BOOL s_fIgnoreTooSmall = FALSE;
+static BOOL s_fRetainRegions = FALSE;
 
-static LONG                 s_nPendingThreadId      = 0; // Thread owning pending transaction.
-static LONG                 s_nPendingError         = NO_ERROR;
-static PVOID *              s_ppPendingError        = NULL;
-static DetourThread *       s_pPendingThreads       = NULL;
-static DetourOperation *    s_pPendingOperations    = NULL;
+static LONG s_nPendingThreadId = 0; // Thread owning pending transaction.
+static LONG s_nPendingError = NO_ERROR;
+static PVOID* s_ppPendingError = nullptr;
+static DetourThread* s_pPendingThreads = nullptr;
+static DetourOperation* s_pPendingOperations = nullptr;
 
 //////////////////////////////////////////////////////////////////////////////
 //
 PVOID WINAPI DetourCodeFromPointer(_In_ PVOID pPointer,
-                                   _Out_opt_ PVOID *ppGlobals)
+                                   _Out_opt_ PVOID* ppGlobals)
 {
 #ifdef _M_ARM64EC
-    return detour_skip_jmp_arm64ec((PBYTE)pPointer, ppGlobals, NULL);
+    return detour_skip_jmp_arm64ec(reinterpret_cast<PBYTE>(pPointer), ppGlobals, nullptr);
 #elif defined(DETOURS_ARM64)
-    return detour_skip_jmp_arm64((PBYTE)pPointer, ppGlobals);
+    return detour_skip_jmp_arm64(reinterpret_cast<PBYTE>(pPointer), ppGlobals);
 #else
-    return detour_skip_jmp((PBYTE)pPointer, ppGlobals);
+    return detour_skip_jmp(static_cast<PBYTE>(pPointer), ppGlobals);
 #endif
 }
 
 static PVOID detour_copy_target_instruction(_In_opt_ PVOID pDst,
-                                             _Inout_opt_ PVOID *ppDstPool,
-                                             _In_ PVOID pSrc,
-                                             _Out_opt_ PVOID *ppTarget,
-                                             _Out_opt_ LONG *plExtra,
-                                             BOOL fTargetArm64Ec)
+                                            _Inout_opt_ PVOID* ppDstPool,
+                                            _In_ PVOID pSrc,
+                                            _Out_opt_ PVOID* ppTarget,
+                                            _Out_opt_ LONG* plExtra,
+                                            BOOL fTargetArm64Ec)
 {
 #ifdef _M_ARM64EC
-    if (fTargetArm64Ec) {
+    if (fTargetArm64Ec)
+    {
         return DetourCopyInstructionARM64(pDst, ppDstPool, pSrc, ppTarget, plExtra);
     }
 #else
@@ -1810,7 +1978,8 @@ static PVOID detour_copy_target_instruction(_In_opt_ PVOID pDst,
 static BOOL detour_does_target_code_end_function(PBYTE pbCode, BOOL fTargetArm64Ec)
 {
 #ifdef _M_ARM64EC
-    if (fTargetArm64Ec) {
+    if (fTargetArm64Ec)
+    {
         return detour_does_code_end_function_arm64(pbCode);
     }
     return detour_does_code_end_function(pbCode);
@@ -1826,7 +1995,8 @@ static BOOL detour_does_target_code_end_function(PBYTE pbCode, BOOL fTargetArm64
 static ULONG detour_is_target_code_filler(PBYTE pbCode, BOOL fTargetArm64Ec)
 {
 #ifdef _M_ARM64EC
-    if (fTargetArm64Ec) {
+    if (fTargetArm64Ec)
+    {
         return detour_is_code_filler_arm64(pbCode);
     }
     return detour_is_code_filler(pbCode);
@@ -1843,14 +2013,14 @@ static ULONG detour_is_target_code_filler(PBYTE pbCode, BOOL fTargetArm64Ec)
 //
 BOOL WINAPI DetourSetIgnoreTooSmall(_In_ BOOL fIgnore)
 {
-    BOOL fPrevious = s_fIgnoreTooSmall;
+    const BOOL fPrevious = s_fIgnoreTooSmall;
     s_fIgnoreTooSmall = fIgnore;
     return fPrevious;
 }
 
 BOOL WINAPI DetourSetRetainRegions(_In_ BOOL fRetain)
 {
-    BOOL fPrevious = s_fRetainRegions;
+    const BOOL fPrevious = s_fRetainRegions;
     s_fRetainRegions = fRetain;
     return fPrevious;
 }
@@ -1872,20 +2042,21 @@ PVOID WINAPI DetourSetSystemRegionUpperBound(_In_ PVOID pSystemRegionUpperBound)
 LONG WINAPI DetourTransactionBegin()
 {
     // Only one transaction is allowed at a time.
-_Benign_race_begin_
-    if (s_nPendingThreadId != 0) {
+    _Benign_race_begin_ if (s_nPendingThreadId != 0)
+    {
         return ERROR_INVALID_OPERATION;
     }
-_Benign_race_end_
+    _Benign_race_end_
 
-    // Make sure only one thread can start a transaction.
-    if (InterlockedCompareExchange(&s_nPendingThreadId, (LONG)GetCurrentThreadId(), 0) != 0) {
+        // Make sure only one thread can start a transaction.
+        if (InterlockedCompareExchange(&s_nPendingThreadId, static_cast<LONG>(GetCurrentThreadId()), 0) != 0)
+    {
         return ERROR_INVALID_OPERATION;
     }
 
-    s_pPendingOperations = NULL;
-    s_pPendingThreads = NULL;
-    s_ppPendingError = NULL;
+    s_pPendingOperations = nullptr;
+    s_pPendingThreads = nullptr;
+    s_ppPendingError = nullptr;
 
     // Make sure the trampoline pages are writable.
     s_nPendingError = detour_writable_trampoline_regions();
@@ -1895,43 +2066,48 @@ _Benign_race_end_
 
 LONG WINAPI DetourTransactionAbort()
 {
-    if (s_nPendingThreadId != (LONG)GetCurrentThreadId()) {
+    if (s_nPendingThreadId != static_cast<LONG>(GetCurrentThreadId()))
+    {
         return ERROR_INVALID_OPERATION;
     }
 
     // Restore all of the page permissions.
-    for (DetourOperation *o = s_pPendingOperations; o != NULL;) {
+    for (DetourOperation* o = s_pPendingOperations; o != nullptr;)
+    {
         // We don't care if this fails, because the code is still accessible.
         DWORD dwOld;
         VirtualProtect(o->pbTarget, o->pTrampoline->cbRestore,
                        o->dwPerm, &dwOld);
 
-        if (!o->fIsRemove) {
-            if (o->pTrampoline) {
+        if (!o->fIsRemove)
+        {
+            if (o->pTrampoline)
+            {
                 detour_free_trampoline(o->pTrampoline);
-                o->pTrampoline = NULL;
+                o->pTrampoline = nullptr;
             }
         }
 
-        DetourOperation *n = o->pNext;
+        DetourOperation* n = o->pNext;
         delete o;
         o = n;
     }
-    s_pPendingOperations = NULL;
+    s_pPendingOperations = nullptr;
 
     // Make sure the trampoline pages are no longer writable.
     detour_runnable_trampoline_regions();
 
     // Resume any suspended threads.
-    for (DetourThread *t = s_pPendingThreads; t != NULL;) {
+    for (DetourThread* t = s_pPendingThreads; t != nullptr;)
+    {
         // There is nothing we can do if this fails.
         ResumeThread(t->hThread);
 
-        DetourThread *n = t->pNext;
+        DetourThread* n = t->pNext;
         delete t;
         t = n;
     }
-    s_pPendingThreads = NULL;
+    s_pPendingThreads = nullptr;
     s_nPendingThreadId = 0;
 
     return NO_ERROR;
@@ -1939,13 +2115,15 @@ LONG WINAPI DetourTransactionAbort()
 
 LONG WINAPI DetourTransactionCommit()
 {
-    return DetourTransactionCommitEx(NULL);
+    return DetourTransactionCommitEx(nullptr);
 }
 
 static BYTE detour_align_from_trampoline(PDETOUR_TRAMPOLINE pTrampoline, BYTE obTrampoline)
 {
-    for (LONG n = 0; n < ARRAYSIZE(pTrampoline->rAlign); n++) {
-        if (pTrampoline->rAlign[n].obTrampoline == obTrampoline) {
+    for (LONG n = 0; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
+    {
+        if (pTrampoline->rAlign[n].obTrampoline == obTrampoline)
+        {
             return pTrampoline->rAlign[n].obTarget;
         }
     }
@@ -1954,44 +2132,51 @@ static BYTE detour_align_from_trampoline(PDETOUR_TRAMPOLINE pTrampoline, BYTE ob
 
 static LONG detour_align_from_target(PDETOUR_TRAMPOLINE pTrampoline, LONG obTarget)
 {
-    for (LONG n = 0; n < ARRAYSIZE(pTrampoline->rAlign); n++) {
-        if (pTrampoline->rAlign[n].obTarget == obTarget) {
+    for (LONG n = 0; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
+    {
+        if (pTrampoline->rAlign[n].obTarget == obTarget)
+        {
             return pTrampoline->rAlign[n].obTrampoline;
         }
     }
     return 0;
 }
 
-LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID **pppFailedPointer)
+LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID** pppFailedPointer)
 {
-    if (pppFailedPointer != NULL) {
+    if (pppFailedPointer != nullptr)
+    {
         // Used to get the last error.
         *pppFailedPointer = s_ppPendingError;
     }
-    if (s_nPendingThreadId != (LONG)GetCurrentThreadId()) {
+    if (s_nPendingThreadId != static_cast<LONG>(GetCurrentThreadId()))
+    {
         return ERROR_INVALID_OPERATION;
     }
 
     // If any of the pending operations failed, then we abort the whole transaction.
-    if (s_nPendingError != NO_ERROR) {
+    if (s_nPendingError != NO_ERROR)
+    {
         DETOUR_BREAK();
         DetourTransactionAbort();
         return s_nPendingError;
     }
 
     // Common variables.
-    DetourOperation *o;
-    DetourThread *t;
+    DetourOperation* o;
+    DetourThread* t;
     BOOL freed = FALSE;
 
     // Insert or remove each of the detours.
-    for (o = s_pPendingOperations; o != NULL; o = o->pNext) {
-        if (o->fIsRemove) {
+    for (o = s_pPendingOperations; o != nullptr; o = o->pNext)
+    {
+        if (o->fIsRemove)
+        {
             CopyMemory(o->pbTarget,
                        o->pTrampoline->rbRestore,
                        o->pTrampoline->cbRestore);
 #ifdef DETOURS_IA64
-            *o->ppbPointer = (PBYTE)o->pTrampoline->ppldTarget;
+            *o->ppbPointer = reinterpret_cast<PBYTE>(o->pTrampoline)->ppldTarget;
 #endif // DETOURS_IA64
 
 #ifdef DETOURS_X86
@@ -2010,7 +2195,8 @@ LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID **pppFailedPointer)
             *o->ppbPointer = o->pbTarget;
 #endif // DETOURS_ARM
         }
-        else {
+        else
+        {
             DETOUR_TRACE(("detours: pbTramp =%p, pbRemain=%p, pbDetour=%p, cbRestore=%u\n",
                           o->pTrampoline,
                           o->pTrampoline->pbRemain,
@@ -2027,26 +2213,28 @@ LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID **pppFailedPointer)
                           o->pbTarget[8], o->pbTarget[9], o->pbTarget[10], o->pbTarget[11]));
 
 #ifdef DETOURS_IA64
-            ((DETOUR_IA64_BUNDLE*)o->pbTarget)
-                ->SetBrl((UINT64)&o->pTrampoline->bAllocFrame);
-            *o->ppbPointer = (PBYTE)&o->pTrampoline->pldTrampoline;
+            (reinterpret_cast<DETOUR_IA64_BUNDLE*>(o->pbTarget))
+                ->SetBrl(reinterpret_cast<UINT64>(&o->pTrampoline->bAllocFrame));
+            *o->ppbPointer = reinterpret_cast<PBYTE>(&o->pTrampoline->pldTrampoline);
 #endif // DETOURS_IA64
 
 #ifdef DETOURS_X64
 #ifdef _M_ARM64EC
-            if (o->fTargetArm64Ec) {
-                PBYTE pbCode = detour_gen_jmp_indirect_arm64(o->pbTarget, (ULONG64*)&(o->pTrampoline->pbDetour));
+            if (o->fTargetArm64Ec)
+            {
+                PBYTE pbCode = detour_gen_jmp_indirect_arm64(o->pbTarget, reinterpret_cast<ULONG64*>(&(o->pTrampoline->pbDetour)));
                 pbCode = detour_gen_brk_arm64(pbCode, o->pTrampoline->pbRemain);
                 *o->ppbPointer = o->pTrampoline->rbCode;
                 UNREFERENCED_PARAMETER(pbCode);
             }
-            else {
+            else
+            {
 #endif
-            detour_gen_jmp_indirect(o->pTrampoline->rbCodeIn, &o->pTrampoline->pbDetour);
-            PBYTE pbCode = detour_gen_jmp_immediate(o->pbTarget, o->pTrampoline->rbCodeIn);
-            pbCode = detour_gen_brk(pbCode, o->pTrampoline->pbRemain);
-            *o->ppbPointer = o->pTrampoline->rbCode;
-            UNREFERENCED_PARAMETER(pbCode);
+                detour_gen_jmp_indirect(o->pTrampoline->rbCodeIn, &o->pTrampoline->pbDetour);
+                PBYTE pbCode = detour_gen_jmp_immediate(o->pbTarget, o->pTrampoline->rbCodeIn);
+                pbCode = detour_gen_brk(pbCode, o->pTrampoline->pbRemain);
+                *o->ppbPointer = o->pTrampoline->rbCode;
+                UNREFERENCED_PARAMETER(pbCode);
 #ifdef _M_ARM64EC
             }
 #endif
@@ -2060,14 +2248,14 @@ LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID **pppFailedPointer)
 #endif // DETOURS_X86
 
 #ifdef DETOURS_ARM
-            PBYTE pbCode = detour_gen_jmp_immediate(o->pbTarget, NULL, o->pTrampoline->pbDetour);
+            PBYTE pbCode = detour_gen_jmp_immediate(o->pbTarget, nullptr, o->pTrampoline->pbDetour);
             pbCode = detour_gen_brk(pbCode, o->pTrampoline->pbRemain);
             *o->ppbPointer = DETOURS_PBYTE_TO_PFUNC(o->pTrampoline->rbCode);
             UNREFERENCED_PARAMETER(pbCode);
 #endif // DETOURS_ARM
 
 #ifdef DETOURS_ARM64
-            PBYTE pbCode = detour_gen_jmp_indirect_arm64(o->pbTarget, (ULONG64*)&(o->pTrampoline->pbDetour));
+            PBYTE pbCode = detour_gen_jmp_indirect_arm64(o->pbTarget, reinterpret_cast<ULONG64*>(&(o->pTrampoline->pbDetour)));
             pbCode = detour_gen_brk_arm64(pbCode, o->pTrampoline->pbRemain);
             *o->ppbPointer = o->pTrampoline->rbCode;
             UNREFERENCED_PARAMETER(pbCode);
@@ -2103,7 +2291,7 @@ LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID **pppFailedPointer)
                           o->pTrampoline->bMovlTargetGp.GetMovlGp()));
             DETOUR_TRACE(("detours:  &rbCode         =%p [%p]\n",
                           &o->pTrampoline->rbCode,
-                          ((DETOUR_IA64_BUNDLE&)o->pTrampoline->rbCode).GetBrlTarget()));
+                          (reinterpret_cast<DETOUR_IA64_BUNDLE&>(o->pTrampoline->rbCode)).GetBrlTarget()));
             DETOUR_TRACE(("detours:  &bBrlRemainEip  =%p [%p]\n",
                           &o->pTrampoline->bBrlRemainEip,
                           o->pTrampoline->bBrlRemainEip.GetBrlTarget()));
@@ -2132,66 +2320,61 @@ LONG WINAPI DetourTransactionCommitEx(_Out_opt_ PVOID **pppFailedPointer)
 #undef DETOURS_CONTEXT_FLAGS
 
 #ifdef DETOURS_X86
-#define DETOURS_EIP         Eip
+#define DETOURS_EIP Eip
 #define DETOURS_CONTEXT_FLAGS CONTEXT_CONTROL
 #endif // DETOURS_X86
 
 #ifdef DETOURS_X64
-#define DETOURS_EIP         Rip
+#define DETOURS_EIP Rip
 #define DETOURS_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER)
 #endif // DETOURS_X64
 
 #ifdef DETOURS_IA64
-#define DETOURS_EIP         StIIP
+#define DETOURS_EIP StIIP
 #define DETOURS_CONTEXT_FLAGS CONTEXT_CONTROL
 #endif // DETOURS_IA64
 
 #ifdef DETOURS_ARM
-#define DETOURS_EIP         Pc
+#define DETOURS_EIP Pc
 #define DETOURS_CONTEXT_FLAGS CONTEXT_CONTROL
 #endif // DETOURS_ARM
 
 #ifdef DETOURS_ARM64
-#define DETOURS_EIP         Pc
+#define DETOURS_EIP Pc
 #define DETOURS_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER)
 #endif // DETOURS_ARM64
 
-typedef ULONG_PTR DETOURS_EIP_TYPE;
+    using DETOURS_EIP_TYPE = ULONG_PTR;
 
     // Update any suspended threads.
-    for (t = s_pPendingThreads; t != NULL; t = t->pNext) {
+    for (t = s_pPendingThreads; t != nullptr; t = t->pNext)
+    {
         CONTEXT cxt;
         cxt.ContextFlags = DETOURS_CONTEXT_FLAGS;
-        if (GetThreadContext(t->hThread, &cxt)) {
-            for (o = s_pPendingOperations; o != NULL; o = o->pNext) {
-                if (o->fIsRemove) {
-                    if (cxt.DETOURS_EIP >= (DETOURS_EIP_TYPE)(ULONG_PTR)o->pTrampoline &&
-                        cxt.DETOURS_EIP < (DETOURS_EIP_TYPE)((ULONG_PTR)o->pTrampoline
-                                                             + sizeof(*o->pTrampoline))
-                       ) {
+        if (GetThreadContext(t->hThread, &cxt))
+        {
+            for (o = s_pPendingOperations; o != nullptr; o = o->pNext)
+            {
+                if (o->fIsRemove)
+                {
+                    if ((cxt.DETOURS_EIP >= static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pTrampoline))) &&
+                        (cxt.DETOURS_EIP < static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pTrampoline) + sizeof(*o->pTrampoline))))
+                    {
 
-                        cxt.DETOURS_EIP = (DETOURS_EIP_TYPE)
-                            ((ULONG_PTR)o->pbTarget
-                             + detour_align_from_trampoline(o->pTrampoline,
-                                                            (BYTE)(cxt.DETOURS_EIP
-                                                                   - (DETOURS_EIP_TYPE)(ULONG_PTR)
-                                                                   o->pTrampoline)));
+                        cxt.DETOURS_EIP = static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pbTarget) + detour_align_from_trampoline(o->pTrampoline,
+                                                                                                                                                static_cast<BYTE>(cxt.DETOURS_EIP - static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pTrampoline)))));
 
                         SetThreadContext(t->hThread, &cxt);
                     }
                 }
-                else {
-                    if (cxt.DETOURS_EIP >= (DETOURS_EIP_TYPE)(ULONG_PTR)o->pbTarget &&
-                        cxt.DETOURS_EIP < (DETOURS_EIP_TYPE)((ULONG_PTR)o->pbTarget
-                                                             + o->pTrampoline->cbRestore)
-                       ) {
+                else
+                {
+                    if ((cxt.DETOURS_EIP >= static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pbTarget))) &&
+                        (cxt.DETOURS_EIP < static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pbTarget) + o->pTrampoline->cbRestore)))
+                    {
 
-                        cxt.DETOURS_EIP = (DETOURS_EIP_TYPE)
-                            ((ULONG_PTR)o->pTrampoline
-                             + detour_align_from_target(o->pTrampoline,
-                                                        (BYTE)(cxt.DETOURS_EIP
-                                                               - (DETOURS_EIP_TYPE)(ULONG_PTR)
-                                                               o->pbTarget)));
+                        cxt.DETOURS_EIP = static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pTrampoline) + detour_align_from_target(o->pTrampoline,
+                                                                                                                                               static_cast<BYTE>(cxt.DETOURS_EIP - static_cast<DETOURS_EIP_TYPE>(reinterpret_cast<ULONG_PTR>(o->pbTarget)))));
 
                         SetThreadContext(t->hThread, &cxt);
                     }
@@ -2203,26 +2386,29 @@ typedef ULONG_PTR DETOURS_EIP_TYPE;
 
     // Restore all of the page permissions and flush the icache.
     HANDLE hProcess = GetCurrentProcess();
-    for (o = s_pPendingOperations; o != NULL;) {
+    for (o = s_pPendingOperations; o != nullptr;)
+    {
         // We don't care if this fails, because the code is still accessible.
         DWORD dwOld;
         VirtualProtect(o->pbTarget, o->pTrampoline->cbRestore, o->dwPerm, &dwOld);
         FlushInstructionCache(hProcess, o->pbTarget, o->pTrampoline->cbRestore);
 
-        if (o->fIsRemove && o->pTrampoline) {
+        if (o->fIsRemove && o->pTrampoline)
+        {
             detour_free_trampoline(o->pTrampoline);
-            o->pTrampoline = NULL;
+            o->pTrampoline = nullptr;
             freed = true;
         }
 
-        DetourOperation *n = o->pNext;
+        DetourOperation* n = o->pNext;
         delete o;
         o = n;
     }
-    s_pPendingOperations = NULL;
+    s_pPendingOperations = nullptr;
 
     // Free any trampoline regions that are now unused.
-    if (freed && !s_fRetainRegions) {
+    if (freed && !s_fRetainRegions)
+    {
         detour_free_unused_trampoline_regions();
     }
 
@@ -2230,18 +2416,20 @@ typedef ULONG_PTR DETOURS_EIP_TYPE;
     detour_runnable_trampoline_regions();
 
     // Resume any suspended threads.
-    for (t = s_pPendingThreads; t != NULL;) {
+    for (t = s_pPendingThreads; t != nullptr;)
+    {
         // There is nothing we can do if this fails.
         ResumeThread(t->hThread);
 
-        DetourThread *n = t->pNext;
+        DetourThread* n = t->pNext;
         delete t;
         t = n;
     }
-    s_pPendingThreads = NULL;
+    s_pPendingThreads = nullptr;
     s_nPendingThreadId = 0;
 
-    if (pppFailedPointer != NULL) {
+    if (pppFailedPointer != nullptr)
+    {
         *pppFailedPointer = s_ppPendingError;
     }
 
@@ -2253,30 +2441,35 @@ LONG WINAPI DetourUpdateThread(_In_ HANDLE hThread)
     LONG error;
 
     // If any of the pending operations failed, then we don't need to do this.
-    if (s_nPendingError != NO_ERROR) {
+    if (s_nPendingError != NO_ERROR)
+    {
         return s_nPendingError;
     }
 
     // Silently (and safely) drop any attempt to suspend our own thread.
-    if (hThread == GetCurrentThread()) {
+    if (hThread == GetCurrentThread())
+    {
         return NO_ERROR;
     }
 
-    DetourThread *t = new NOTHROW DetourThread;
-    if (t == NULL) {
+    DetourThread* t = new NOTHROW DetourThread;
+    if (t == nullptr)
+    {
         error = ERROR_NOT_ENOUGH_MEMORY;
-      fail:
-        if (t != NULL) {
+    fail:
+        if (t != nullptr)
+        {
             delete t;
-            t = NULL;
+            t = nullptr;
         }
         s_nPendingError = error;
-        s_ppPendingError = NULL;
+        s_ppPendingError = nullptr;
         DETOUR_BREAK();
         return error;
     }
 
-    if (SuspendThread(hThread) == (DWORD)-1) {
+    if (SuspendThread(hThread) == static_cast<DWORD>(-1))
+    {
         error = GetLastError();
         DETOUR_BREAK();
         goto fail;
@@ -2291,50 +2484,58 @@ LONG WINAPI DetourUpdateThread(_In_ HANDLE hThread)
 
 ///////////////////////////////////////////////////////////// Transacted APIs.
 //
-LONG WINAPI DetourAttach(_Inout_ PVOID *ppPointer,
+LONG WINAPI DetourAttach(_Inout_ PVOID* ppPointer,
                          _In_ PVOID pDetour)
 {
-    return DetourAttachEx(ppPointer, pDetour, NULL, NULL, NULL);
+    return DetourAttachEx(ppPointer, pDetour, nullptr, nullptr, nullptr);
 }
 
-LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
+LONG WINAPI DetourAttachEx(_Inout_ PVOID* ppPointer,
                            _In_ PVOID pDetour,
-                           _Out_opt_ PDETOUR_TRAMPOLINE *ppRealTrampoline,
-                           _Out_opt_ PVOID *ppRealTarget,
-                           _Out_opt_ PVOID *ppRealDetour)
+                           _Out_opt_ PDETOUR_TRAMPOLINE* ppRealTrampoline,
+                           _Out_opt_ PVOID* ppRealTarget,
+                           _Out_opt_ PVOID* ppRealDetour)
 {
     LONG error = NO_ERROR;
 
-    if (ppRealTrampoline != NULL) {
-        *ppRealTrampoline = NULL;
+    if (ppRealTrampoline != nullptr)
+    {
+        *ppRealTrampoline = nullptr;
     }
-    if (ppRealTarget != NULL) {
-        *ppRealTarget = NULL;
+    if (ppRealTarget != nullptr)
+    {
+        *ppRealTarget = nullptr;
     }
-    if (ppRealDetour != NULL) {
-        *ppRealDetour = NULL;
+    if (ppRealDetour != nullptr)
+    {
+        *ppRealDetour = nullptr;
     }
-    if (pDetour == NULL) {
+    if (pDetour == nullptr)
+    {
         DETOUR_TRACE(("empty detour\n"));
         return ERROR_INVALID_PARAMETER;
     }
 
-    if (s_nPendingThreadId != (LONG)GetCurrentThreadId()) {
+    if (s_nPendingThreadId != static_cast<LONG>(GetCurrentThreadId()))
+    {
         DETOUR_TRACE(("transaction conflict with thread id=%ld\n", s_nPendingThreadId));
         return ERROR_INVALID_OPERATION;
     }
 
     // If any of the pending operations failed, then we don't need to do this.
-    if (s_nPendingError != NO_ERROR) {
+    if (s_nPendingError != NO_ERROR)
+    {
         DETOUR_TRACE(("pending transaction error=%ld\n", s_nPendingError));
         return s_nPendingError;
     }
 
-    if (ppPointer == NULL) {
+    if (ppPointer == nullptr)
+    {
         DETOUR_TRACE(("ppPointer is null\n"));
         return ERROR_INVALID_HANDLE;
     }
-    if (*ppPointer == NULL) {
+    if (*ppPointer == nullptr)
+    {
         error = ERROR_INVALID_HANDLE;
         s_nPendingError = error;
         s_ppPendingError = ppPointer;
@@ -2343,19 +2544,19 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
         return error;
     }
 
-    PBYTE pbTarget = (PBYTE)*ppPointer;
-    PDETOUR_TRAMPOLINE pTrampoline = NULL;
-    DetourOperation *o = NULL;
-    BOOL fTargetArm64Ec = FALSE;
+    PBYTE pbTarget = static_cast<PBYTE>(*ppPointer);
+    PDETOUR_TRAMPOLINE pTrampoline = nullptr;
+    DetourOperation* o = nullptr;
+    const BOOL fTargetArm64Ec = FALSE;
 
 #ifdef DETOURS_IA64
     PPLABEL_DESCRIPTOR ppldDetour = (PPLABEL_DESCRIPTOR)pDetour;
     PPLABEL_DESCRIPTOR ppldTarget = (PPLABEL_DESCRIPTOR)pbTarget;
-    PVOID pDetourGlobals = NULL;
-    PVOID pTargetGlobals = NULL;
+    PVOID pDetourGlobals = nullptr;
+    PVOID pTargetGlobals = nullptr;
 
-    pDetour = (PBYTE)DetourCodeFromPointer(ppldDetour, &pDetourGlobals);
-    pbTarget = (PBYTE)DetourCodeFromPointer(ppldTarget, &pTargetGlobals);
+    pDetour = reinterpret_cast<PBYTE>(DetourCodeFromPointer(ppldDetour, &pDetourGlobals));
+    pbTarget = reinterpret_cast<PBYTE>(DetourCodeFromPointer(ppldTarget, &pTargetGlobals));
     DETOUR_TRACE(("  ppldDetour=%p, code=%p [gp=%p]\n",
                   ppldDetour, pDetour, pDetourGlobals));
     DETOUR_TRACE(("  ppldTarget=%p, code=%p [gp=%p]\n",
@@ -2363,216 +2564,247 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
 #else // DETOURS_IA64
 #ifdef _M_ARM64EC
     BOOL fDetourArm64Ec;
-    pbTarget = detour_skip_jmp_arm64ec(pbTarget, NULL, &fTargetArm64Ec);
-    pDetour = detour_skip_jmp_arm64ec((PBYTE)pDetour, NULL, &fDetourArm64Ec);
-    if (fTargetArm64Ec && !fDetourArm64Ec) {
+    pbTarget = detour_skip_jmp_arm64ec(pbTarget, nullptr, &fTargetArm64Ec);
+    pDetour = detour_skip_jmp_arm64ec(reinterpret_cast<PBYTE>(pDetour), nullptr, &fDetourArm64Ec);
+    if (fTargetArm64Ec && !fDetourArm64Ec)
+    {
         error = ERROR_NOT_SUPPORTED;
         DETOUR_BREAK();
         goto fail;
     }
 #elif defined(DETOURS_X64)
-    if (detour_is_ec_code(pbTarget)) {
+    if (detour_is_ec_code(pbTarget))
+    {
         error = ERROR_NOT_SUPPORTED;
         goto fail;
     }
-    pbTarget = (PBYTE)DetourCodeFromPointer(pbTarget, NULL);
-    if (detour_is_ec_code(pbTarget)) {
+    pbTarget = static_cast<PBYTE>(DetourCodeFromPointer(pbTarget, nullptr));
+    if (detour_is_ec_code(pbTarget))
+    {
         error = ERROR_NOT_SUPPORTED;
         goto fail;
     }
-    pDetour = DetourCodeFromPointer(pDetour, NULL);
+    pDetour = DetourCodeFromPointer(pDetour, nullptr);
 #else
-    pbTarget = (PBYTE)DetourCodeFromPointer(pbTarget, NULL);
-    pDetour = DetourCodeFromPointer(pDetour, NULL);
+    pbTarget = reinterpret_cast<PBYTE>(DetourCodeFromPointer(pbTarget, nullptr));
+    pDetour = DetourCodeFromPointer(pDetour, nullptr);
 #endif
 #endif // !DETOURS_IA64
 
     // Don't follow a jump if its destination is the target function.
     // This happens when the detour does nothing other than call the target.
-    if (pDetour == (PVOID)pbTarget) {
-        if (s_fIgnoreTooSmall) {
+    if (pDetour == reinterpret_cast<PVOID>(pbTarget))
+    {
+        if (s_fIgnoreTooSmall)
+        {
             goto stop;
         }
-        else {
+        else
+        {
             DETOUR_BREAK();
             goto fail;
         }
     }
 
-    if (ppRealTarget != NULL) {
+    if (ppRealTarget != nullptr)
+    {
         *ppRealTarget = pbTarget;
     }
-    if (ppRealDetour != NULL) {
+    if (ppRealDetour != nullptr)
+    {
         *ppRealDetour = pDetour;
     }
 
     o = new NOTHROW DetourOperation;
-    if (o == NULL) {
+    if (o == nullptr)
+    {
         error = ERROR_NOT_ENOUGH_MEMORY;
-      fail:
+    fail:
         s_nPendingError = error;
         DETOUR_BREAK();
-      stop:
-        if (pTrampoline != NULL) {
+    stop:
+        if (pTrampoline != nullptr)
+        {
             detour_free_trampoline(pTrampoline);
-            pTrampoline = NULL;
-            if (ppRealTrampoline != NULL) {
-                *ppRealTrampoline = NULL;
+            pTrampoline = nullptr;
+            if (ppRealTrampoline != nullptr)
+            {
+                *ppRealTrampoline = nullptr;
             }
         }
-        if (o != NULL) {
+        if (o != nullptr)
+        {
             delete o;
-            o = NULL;
+            o = nullptr;
         }
-        if (ppRealDetour != NULL) {
-            *ppRealDetour = NULL;
+        if (ppRealDetour != nullptr)
+        {
+            *ppRealDetour = nullptr;
         }
-        if (ppRealTarget != NULL) {
-            *ppRealTarget = NULL;
+        if (ppRealTarget != nullptr)
+        {
+            *ppRealTarget = nullptr;
         }
         s_ppPendingError = ppPointer;
         return error;
     }
 
     pTrampoline = detour_alloc_trampoline(pbTarget, fTargetArm64Ec);
-    if (pTrampoline == NULL) {
+    if (pTrampoline == nullptr)
+    {
         error = ERROR_NOT_ENOUGH_MEMORY;
         DETOUR_BREAK();
         goto fail;
     }
 
-    if (ppRealTrampoline != NULL) {
+    if (ppRealTrampoline != nullptr)
+    {
         *ppRealTrampoline = pTrampoline;
     }
 
     DETOUR_TRACE(("detours: pbTramp=%p, pDetour=%p\n", pTrampoline, pDetour));
 
-    memset(pTrampoline->rAlign, 0, sizeof(pTrampoline->rAlign));
+    std::memset(pTrampoline->rAlign, 0, sizeof(pTrampoline->rAlign));
 
     // Determine the number of movable target instructions.
     PBYTE pbSrc = pbTarget;
     PBYTE pbTrampoline = pTrampoline->rbCode;
 #ifdef DETOURS_IA64
-    PBYTE pbPool = (PBYTE)(&pTrampoline->bBranchIslands + 1);
+    PBYTE pbPool = reinterpret_cast<PBYTE>(&pTrampoline->bBranchIslands + 1);
 #else
     PBYTE pbPool = pbTrampoline + sizeof(pTrampoline->rbCode);
 #endif
     ULONG cbTarget = 0;
-    ULONG cbJump =
+    const ULONG cbJump =
 #ifdef _M_ARM64EC
         fTargetArm64Ec ? SIZE_OF_JMP_ARM64 :
 #endif
-        SIZE_OF_JMP;
+                       SIZE_OF_JMP;
     ULONG nAlign = 0;
 
 #ifdef DETOURS_ARM
     // On ARM, we need an extra instruction when the function isn't 32-bit aligned.
     // Check if the existing code is another detour (or at least a similar
     // "ldr pc, [PC+0]" jump.
-    if ((ULONG)pbTarget & 2) {
+    if (reinterpret_cast<ULONG>(pbTarget) & 2)
+    {
         cbJump += 2;
 
         ULONG op = fetch_thumb_opcode(pbSrc);
-        if (op == 0xbf00) {
+        if (op == 0xbf00)
+        {
             op = fetch_thumb_opcode(pbSrc + 2);
-            if (op == 0xf8dff000) { // LDR PC,[PC]
-                *((PUSHORT&)pbTrampoline)++ = *((PUSHORT&)pbSrc)++;
-                *((PULONG&)pbTrampoline)++ = *((PULONG&)pbSrc)++;
-                *((PULONG&)pbTrampoline)++ = *((PULONG&)pbSrc)++;
-                cbTarget = (LONG)(pbSrc - pbTarget);
+            if (op == 0xf8dff000)
+            { // LDR PC,[PC]
+                *(reinterpret_cast<PUSHORT&>(pbTrampoline))++ = *(reinterpret_cast<PUSHORT&>(pbSrc))++;
+                *(reinterpret_cast<PULONG&>(pbTrampoline))++ = *(reinterpret_cast<PULONG&>(pbSrc))++;
+                *(reinterpret_cast<PULONG&>(pbTrampoline))++ = *(reinterpret_cast<PULONG&>(pbSrc))++;
+                cbTarget = static_cast<LONG>(pbSrc - pbTarget);
                 // We will fall through the "while" because cbTarget is now >= cbJump.
             }
         }
     }
-    else {
+    else
+    {
         ULONG op = fetch_thumb_opcode(pbSrc);
-        if (op == 0xf8dff000) { // LDR PC,[PC]
-            *((PULONG&)pbTrampoline)++ = *((PULONG&)pbSrc)++;
-            *((PULONG&)pbTrampoline)++ = *((PULONG&)pbSrc)++;
-            cbTarget = (LONG)(pbSrc - pbTarget);
+        if (op == 0xf8dff000)
+        { // LDR PC,[PC]
+            *(reinterpret_cast<PULONG&>(pbTrampoline))++ = *(reinterpret_cast<PULONG&>(pbSrc))++;
+            *(reinterpret_cast<PULONG&>(pbTrampoline))++ = *(reinterpret_cast<PULONG&>(pbSrc))++;
+            cbTarget = static_cast<LONG>(pbSrc - pbTarget);
             // We will fall through the "while" because cbTarget is now >= cbJump.
         }
     }
 #endif
 
-    while (cbTarget < cbJump) {
+    while (cbTarget < cbJump)
+    {
         PBYTE pbOp = pbSrc;
         LONG lExtra = 0;
 
         DETOUR_TRACE((" detour_copy_target_instruction(%p,%p)\n",
                       pbTrampoline, pbSrc));
-        pbSrc = (PBYTE)detour_copy_target_instruction(
-            pbTrampoline, (PVOID*)&pbPool, pbSrc, NULL, &lExtra, fTargetArm64Ec);
+        pbSrc = static_cast<PBYTE>(detour_copy_target_instruction(
+            pbTrampoline, reinterpret_cast<PVOID*>(&pbPool), pbSrc, nullptr, &lExtra, fTargetArm64Ec));
         DETOUR_TRACE((" detour_copy_target_instruction() = %p (%d bytes)\n",
-                      pbSrc, (int)(pbSrc - pbOp)));
+                      pbSrc, static_cast<int>((pbSrc - pbOp))));
         pbTrampoline += (pbSrc - pbOp) + lExtra;
-        cbTarget = (LONG)(pbSrc - pbTarget);
-        pTrampoline->rAlign[nAlign].obTarget = (BYTE)cbTarget;
-        pTrampoline->rAlign[nAlign].obTrampoline = (BYTE)(pbTrampoline - pTrampoline->rbCode);
-        nAlign++;
+        cbTarget = static_cast<LONG>(pbSrc - pbTarget);
+        pTrampoline->rAlign[nAlign].obTarget = static_cast<BYTE>(cbTarget);
+        pTrampoline->rAlign[nAlign].obTrampoline = static_cast<BYTE>(pbTrampoline - pTrampoline->rbCode);
+        ++nAlign;
 
-        if (nAlign >= ARRAYSIZE(pTrampoline->rAlign)) {
+        if (nAlign >= ARRAYSIZE(pTrampoline->rAlign))
+        {
             break;
         }
 
-        if (detour_does_target_code_end_function(pbOp, fTargetArm64Ec)) {
+        if (detour_does_target_code_end_function(pbOp, fTargetArm64Ec))
+        {
             break;
         }
     }
 
     // Consume, but don't duplicate padding if it is needed and available.
-    while (cbTarget < cbJump) {
-        LONG cFiller = detour_is_target_code_filler(pbSrc, fTargetArm64Ec);
-        if (cFiller == 0) {
+    while (cbTarget < cbJump)
+    {
+        const LONG cFiller = detour_is_target_code_filler(pbSrc, fTargetArm64Ec);
+        if (cFiller == 0)
+        {
             break;
         }
 
         pbSrc += cFiller;
-        cbTarget = (LONG)(pbSrc - pbTarget);
+        cbTarget = static_cast<LONG>(pbSrc - pbTarget);
     }
 
 #if DETOUR_DEBUG
     {
         DETOUR_TRACE((" detours: rAlign ["));
         LONG n = 0;
-        for (n = 0; n < ARRAYSIZE(pTrampoline->rAlign); n++) {
-            if (pTrampoline->rAlign[n].obTarget == 0 &&
-                pTrampoline->rAlign[n].obTrampoline == 0) {
+        for (n = 0; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
+        {
+            if ((pTrampoline->rAlign[n].obTarget == 0) &&
+                (pTrampoline->rAlign[n].obTrampoline == 0))
+            {
                 break;
             }
             DETOUR_TRACE((" %u/%u",
                           pTrampoline->rAlign[n].obTarget,
-                          pTrampoline->rAlign[n].obTrampoline
-                          ));
-
+                          pTrampoline->rAlign[n].obTrampoline));
         }
         DETOUR_TRACE((" ]\n"));
     }
 #endif
 
-    if (cbTarget < cbJump || nAlign > ARRAYSIZE(pTrampoline->rAlign)) {
+    if ((cbTarget < cbJump) || (nAlign > ARRAYSIZE(pTrampoline->rAlign)))
+    {
         // Too few instructions.
 
         error = ERROR_INVALID_BLOCK;
-        if (s_fIgnoreTooSmall) {
+        if (s_fIgnoreTooSmall)
+        {
             goto stop;
         }
-        else {
+        else
+        {
             DETOUR_BREAK();
             goto fail;
         }
     }
 
-    if (pbTrampoline > pbPool) {
+    if (pbTrampoline > pbPool)
+    {
         __debugbreak();
     }
 
-    pTrampoline->cbCode = (BYTE)(pbTrampoline - pTrampoline->rbCode);
-    pTrampoline->cbRestore = (BYTE)cbTarget;
+    pTrampoline->cbCode = static_cast<BYTE>(pbTrampoline - pTrampoline->rbCode);
+    pTrampoline->cbRestore = static_cast<BYTE>(cbTarget);
     CopyMemory(pTrampoline->rbRestore, pbTarget, cbTarget);
 
 #if !defined(DETOURS_IA64)
-    if (cbTarget > sizeof(pTrampoline->rbCode) - cbJump) {
+    if (cbTarget > sizeof(pTrampoline->rbCode) - cbJump)
+    {
         // Too many instructions.
         error = ERROR_INVALID_HANDLE;
         DETOUR_BREAK();
@@ -2581,18 +2813,18 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
 #endif // !DETOURS_IA64
 
     pTrampoline->pbRemain = pbTarget + cbTarget;
-    pTrampoline->pbDetour = (PBYTE)pDetour;
+    pTrampoline->pbDetour = static_cast<PBYTE>(pDetour);
 
 #ifdef DETOURS_IA64
     pTrampoline->ppldDetour = ppldDetour;
     pTrampoline->ppldTarget = ppldTarget;
-    pTrampoline->pldTrampoline.EntryPoint = (UINT64)&pTrampoline->bMovlTargetGp;
-    pTrampoline->pldTrampoline.GlobalPointer = (UINT64)pDetourGlobals;
+    pTrampoline->pldTrampoline.EntryPoint = reinterpret_cast<UINT64>(&pTrampoline->bMovlTargetGp);
+    pTrampoline->pldTrampoline.GlobalPointer = reinterpret_cast<UINT64>(pDetourGlobals);
 
-    ((DETOUR_IA64_BUNDLE *)pTrampoline->rbCode)->SetStop();
+    (reinterpret_cast<DETOUR_IA64_BUNDLE*>(pTrampoline->rbCode))->SetStop();
 
-    pTrampoline->bMovlTargetGp.SetMovlGp((UINT64)pTargetGlobals);
-    pTrampoline->bBrlRemainEip.SetBrl((UINT64)pTrampoline->pbRemain);
+    pTrampoline->bMovlTargetGp.SetMovlGp(reinterpret_cast<UINT64>(pTargetGlobals));
+    pTrampoline->bBrlRemainEip.SetBrl(reinterpret_cast<UINT64>(pTrampoline->pbRemain));
 
     // Alloc frame:      alloc r41=ar.pfs,11,0,8,0; mov r40=rp
     pTrampoline->bAllocFrame.wide[0] = 0x00000580164d480c;
@@ -2607,11 +2839,11 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
     pTrampoline->bSaveGPto33.wide[0] = 0x02b0210042016001;
     pTrampoline->bSaveGPto33.wide[1] = 0x8400080540420080;
     // set detour GP.
-    pTrampoline->bMovlDetourGp.SetMovlGp((UINT64)pDetourGlobals);
+    pTrampoline->bMovlDetourGp.SetMovlGp(reinterpret_cast<UINT64>(pDetourGlobals));
     // call detour:      brl.call.sptk.few rp=detour ;;
     pTrampoline->bCallDetour.wide[0] = 0x0000000100000005;
     pTrampoline->bCallDetour.wide[1] = 0xd000001000000000;
-    pTrampoline->bCallDetour.SetBrlTarget((UINT64)pDetour);
+    pTrampoline->bCallDetour.SetBrlTarget(reinterpret_cast<UINT64>(pDetour));
     // pop frame & gp:   adds gp=0,r42; mov rp=r40,+0;; mov.i ar.pfs=r41
     pTrampoline->bPopFrameGp.wide[0] = 0x4000210054000802;
     pTrampoline->bPopFrameGp.wide[1] = 0x00aa029000038005;
@@ -2626,14 +2858,16 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
     pbTrampoline = pTrampoline->rbCode + pTrampoline->cbCode;
 #ifdef DETOURS_X64
 #ifdef _M_ARM64EC
-    if (fTargetArm64Ec) {
+    if (fTargetArm64Ec)
+    {
         pbTrampoline = detour_gen_jmp_immediate_arm64(pbTrampoline, &pbPool, pTrampoline->pbRemain);
         pbTrampoline = detour_gen_brk_arm64(pbTrampoline, pbPool);
     }
-    else {
+    else
+    {
 #endif
-    pbTrampoline = detour_gen_jmp_indirect(pbTrampoline, &pTrampoline->pbRemain);
-    pbTrampoline = detour_gen_brk(pbTrampoline, pbPool);
+        pbTrampoline = detour_gen_jmp_indirect(pbTrampoline, &pTrampoline->pbRemain);
+        pbTrampoline = detour_gen_brk(pbTrampoline, pbPool);
 #ifdef _M_ARM64EC
     }
 #endif
@@ -2654,10 +2888,9 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
     pbTrampoline = detour_gen_brk_arm64(pbTrampoline, pbPool);
 #endif // DETOURS_ARM64
 
-    (void)pbTrampoline;
-
     DWORD dwOld = 0;
-    if (!VirtualProtect(pbTarget, cbTarget, PAGE_EXECUTE_READWRITE, &dwOld)) {
+    if (!VirtualProtect(pbTarget, cbTarget, PAGE_EXECUTE_READWRITE, &dwOld))
+    {
         error = GetLastError();
         DETOUR_BREAK();
         goto fail;
@@ -2687,7 +2920,7 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
 #ifdef _M_ARM64EC
     o->fTargetArm64Ec = fTargetArm64Ec;
 #endif
-    o->ppbPointer = (PBYTE*)ppPointer;
+    o->ppbPointer = reinterpret_cast<PBYTE*>(ppPointer);
     o->pTrampoline = pTrampoline;
     o->pbTarget = pbTarget;
     o->dwPerm = dwOld;
@@ -2697,27 +2930,32 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID *ppPointer,
     return NO_ERROR;
 }
 
-LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
+LONG WINAPI DetourDetach(_Inout_ PVOID* ppPointer,
                          _In_ PVOID pDetour)
 {
     LONG error = NO_ERROR;
 
-    if (s_nPendingThreadId != (LONG)GetCurrentThreadId()) {
+    if (s_nPendingThreadId != static_cast<LONG>(GetCurrentThreadId()))
+    {
         return ERROR_INVALID_OPERATION;
     }
 
     // If any of the pending operations failed, then we don't need to do this.
-    if (s_nPendingError != NO_ERROR) {
+    if (s_nPendingError != NO_ERROR)
+    {
         return s_nPendingError;
     }
 
-    if (pDetour == NULL) {
+    if (pDetour == nullptr)
+    {
         return ERROR_INVALID_PARAMETER;
     }
-    if (ppPointer == NULL) {
+    if (ppPointer == nullptr)
+    {
         return ERROR_INVALID_HANDLE;
     }
-    if (*ppPointer == NULL) {
+    if (*ppPointer == nullptr)
+    {
         error = ERROR_INVALID_HANDLE;
         s_nPendingError = error;
         s_ppPendingError = ppPointer;
@@ -2725,16 +2963,18 @@ LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
         return error;
     }
 
-    DetourOperation *o = new NOTHROW DetourOperation;
-    if (o == NULL) {
+    DetourOperation* o = new NOTHROW DetourOperation;
+    if (o == nullptr)
+    {
         error = ERROR_NOT_ENOUGH_MEMORY;
-      fail:
+    fail:
         s_nPendingError = error;
         DETOUR_BREAK();
-      stop:
-        if (o != NULL) {
+    stop:
+        if (o != nullptr)
+        {
             delete o;
-            o = NULL;
+            o = nullptr;
         }
         s_ppPendingError = ppPointer;
         return error;
@@ -2744,12 +2984,11 @@ LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
 #ifdef DETOURS_IA64
     PPLABEL_DESCRIPTOR ppldTrampo = (PPLABEL_DESCRIPTOR)*ppPointer;
     PPLABEL_DESCRIPTOR ppldDetour = (PPLABEL_DESCRIPTOR)pDetour;
-    PVOID pDetourGlobals = NULL;
-    PVOID pTrampoGlobals = NULL;
+    PVOID pDetourGlobals = nullptr;
+    PVOID pTrampoGlobals = nullptr;
 
-    pDetour = (PBYTE)DetourCodeFromPointer(ppldDetour, &pDetourGlobals);
-    PDETOUR_TRAMPOLINE pTrampoline = (PDETOUR_TRAMPOLINE)
-        DetourCodeFromPointer(ppldTrampo, &pTrampoGlobals);
+    pDetour = reinterpret_cast<PBYTE>(DetourCodeFromPointer(ppldDetour, &pDetourGlobals));
+    PDETOUR_TRAMPOLINE pTrampoline = reinterpret_cast<PDETOUR_TRAMPOLINE>(DetourCodeFromPointer(ppldTrampo, &pTrampoGlobals));
     DETOUR_TRACE(("  ppldDetour=%p, code=%p [gp=%p]\n",
                   ppldDetour, pDetour, pDetourGlobals));
     DETOUR_TRACE(("  ppldTrampo=%p, code=%p [gp=%p]\n",
@@ -2764,7 +3003,7 @@ LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
                   pTrampoline->bMovlTargetGp.GetMovlGp()));
     DETOUR_TRACE(("detours:  &rbCode         =%p [%p]\n",
                   &pTrampoline->rbCode,
-                  ((DETOUR_IA64_BUNDLE&)pTrampoline->rbCode).GetBrlTarget()));
+                  (reinterpret_cast<DETOUR_IA64_BUNDLE&>(pTrampoline->rbCode)).GetBrlTarget()));
     DETOUR_TRACE(("detours:  &bBrlRemainEip  =%p [%p]\n",
                   &pTrampoline->bBrlRemainEip,
                   pTrampoline->bBrlRemainEip.GetBrlTarget()));
@@ -2787,42 +3026,49 @@ LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
     DETOUR_TRACE(("\n"));
 #else // !DETOURS_IA64
     PDETOUR_TRAMPOLINE pTrampoline =
-        (PDETOUR_TRAMPOLINE)DetourCodeFromPointer(*ppPointer, NULL);
+        static_cast<PDETOUR_TRAMPOLINE>(DetourCodeFromPointer(*ppPointer, nullptr));
 #ifdef _M_ARM64EC
     BOOL fTargetArm64Ec = detour_is_ec_code(pTrampoline->rbCode);
     BOOL fDetourArm64Ec;
-    pDetour = detour_skip_jmp_arm64ec((PBYTE)pDetour, NULL, &fDetourArm64Ec);
-    if (fTargetArm64Ec && !fDetourArm64Ec) {
+    pDetour = detour_skip_jmp_arm64ec(reinterpret_cast<PBYTE>(pDetour), nullptr, &fDetourArm64Ec);
+    if (fTargetArm64Ec && !fDetourArm64Ec)
+    {
         error = ERROR_NOT_SUPPORTED;
         DETOUR_BREAK();
         goto fail;
     }
 #else
-    pDetour = DetourCodeFromPointer(pDetour, NULL);
+    pDetour = DetourCodeFromPointer(pDetour, nullptr);
 #endif
 #endif // !DETOURS_IA64
 
     ////////////////////////////////////// Verify that Trampoline is in place.
     //
-    LONG cbTarget = pTrampoline->cbRestore;
+    const LONG cbTarget = pTrampoline->cbRestore;
     PBYTE pbTarget = pTrampoline->pbRemain - cbTarget;
-    if (cbTarget == 0 || cbTarget > sizeof(pTrampoline->rbCode)) {
+    if ((cbTarget == 0) || (cbTarget > sizeof(pTrampoline->rbCode)))
+    {
         error = ERROR_INVALID_BLOCK;
-        if (s_fIgnoreTooSmall) {
+        if (s_fIgnoreTooSmall)
+        {
             goto stop;
         }
-        else {
+        else
+        {
             DETOUR_BREAK();
             goto fail;
         }
     }
 
-    if (pTrampoline->pbDetour != pDetour) {
+    if (pTrampoline->pbDetour != pDetour)
+    {
         error = ERROR_INVALID_BLOCK;
-        if (s_fIgnoreTooSmall) {
+        if (s_fIgnoreTooSmall)
+        {
             goto stop;
         }
-        else {
+        else
+        {
             DETOUR_BREAK();
             goto fail;
         }
@@ -2830,7 +3076,8 @@ LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
 
     DWORD dwOld = 0;
     if (!VirtualProtect(pbTarget, cbTarget,
-                        PAGE_EXECUTE_READWRITE, &dwOld)) {
+                        PAGE_EXECUTE_READWRITE, &dwOld))
+    {
         error = GetLastError();
         DETOUR_BREAK();
         goto fail;
@@ -2840,7 +3087,7 @@ LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
 #ifdef _M_ARM64EC
     o->fTargetArm64Ec = fTargetArm64Ec;
 #endif
-    o->ppbPointer = (PBYTE*)ppPointer;
+    o->ppbPointer = reinterpret_cast<PBYTE*>(ppPointer);
     o->pTrampoline = pTrampoline;
     o->pbTarget = pbTarget;
     o->dwPerm = dwOld;
@@ -2868,44 +3115,44 @@ LONG WINAPI DetourDetach(_Inout_ PVOID *ppPointer,
 //   PAGE_NOCACHE           ...
 //   PAGE_WRITECOMBINE      ...
 
-#define DETOUR_PAGE_EXECUTE_ALL    (PAGE_EXECUTE |              \
-                                    PAGE_EXECUTE_READ |         \
-                                    PAGE_EXECUTE_READWRITE |    \
-                                    PAGE_EXECUTE_WRITECOPY)
+#define DETOUR_PAGE_EXECUTE_ALL (PAGE_EXECUTE |           \
+                                 PAGE_EXECUTE_READ |      \
+                                 PAGE_EXECUTE_READWRITE | \
+                                 PAGE_EXECUTE_WRITECOPY)
 
-#define DETOUR_PAGE_NO_EXECUTE_ALL (PAGE_NOACCESS |             \
-                                    PAGE_READONLY |             \
-                                    PAGE_READWRITE |            \
+#define DETOUR_PAGE_NO_EXECUTE_ALL (PAGE_NOACCESS |  \
+                                    PAGE_READONLY |  \
+                                    PAGE_READWRITE | \
                                     PAGE_WRITECOPY)
 
-#define DETOUR_PAGE_ATTRIBUTES     (~(DETOUR_PAGE_EXECUTE_ALL | DETOUR_PAGE_NO_EXECUTE_ALL))
+#define DETOUR_PAGE_ATTRIBUTES (~(DETOUR_PAGE_EXECUTE_ALL | DETOUR_PAGE_NO_EXECUTE_ALL))
 
 C_ASSERT((DETOUR_PAGE_NO_EXECUTE_ALL << 4) == DETOUR_PAGE_EXECUTE_ALL);
 
-static DWORD DetourPageProtectAdjustExecute(_In_  DWORD dwOldProtect,
-                                            _In_  DWORD dwNewProtect)
+static DWORD DetourPageProtectAdjustExecute(_In_ DWORD dwOldProtect,
+                                            _In_ DWORD dwNewProtect)
 //  Copy EXECUTE from dwOldProtect to dwNewProtect.
 {
-    bool const fOldExecute = ((dwOldProtect & DETOUR_PAGE_EXECUTE_ALL) != 0);
-    bool const fNewExecute = ((dwNewProtect & DETOUR_PAGE_EXECUTE_ALL) != 0);
+    const bool fOldExecute = ((dwOldProtect & DETOUR_PAGE_EXECUTE_ALL) != 0);
+    const bool fNewExecute = ((dwNewProtect & DETOUR_PAGE_EXECUTE_ALL) != 0);
 
-    if (fOldExecute && !fNewExecute) {
-        dwNewProtect = ((dwNewProtect & DETOUR_PAGE_NO_EXECUTE_ALL) << 4)
-            | (dwNewProtect & DETOUR_PAGE_ATTRIBUTES);
+    if (fOldExecute && !fNewExecute)
+    {
+        dwNewProtect = ((dwNewProtect & DETOUR_PAGE_NO_EXECUTE_ALL) << 4) | (dwNewProtect & DETOUR_PAGE_ATTRIBUTES);
     }
-    else if (!fOldExecute && fNewExecute) {
-        dwNewProtect = ((dwNewProtect & DETOUR_PAGE_EXECUTE_ALL) >> 4)
-            | (dwNewProtect & DETOUR_PAGE_ATTRIBUTES);
+    else if (!fOldExecute && fNewExecute)
+    {
+        dwNewProtect = ((dwNewProtect & DETOUR_PAGE_EXECUTE_ALL) >> 4) | (dwNewProtect & DETOUR_PAGE_ATTRIBUTES);
     }
     return dwNewProtect;
 }
 
 _Success_(return != FALSE)
-BOOL WINAPI DetourVirtualProtectSameExecuteEx(_In_  HANDLE hProcess,
-                                              _In_  PVOID pAddress,
-                                              _In_  SIZE_T nSize,
-                                              _In_  DWORD dwNewProtect,
-                                              _Out_ PDWORD pdwOldProtect)
+    BOOL WINAPI DetourVirtualProtectSameExecuteEx(_In_ HANDLE hProcess,
+                                                  _In_ PVOID pAddress,
+                                                  _In_ SIZE_T nSize,
+                                                  _In_ DWORD dwNewProtect,
+                                                  _Out_ PDWORD pdwOldProtect)
 // Some systems do not allow executability of a page to change. This function applies
 // dwNewProtect to [pAddress, nSize), but preserving the previous executability.
 // This function is meant to be a drop-in replacement for some uses of VirtualProtectEx.
@@ -2917,7 +3164,8 @@ BOOL WINAPI DetourVirtualProtectSameExecuteEx(_In_  HANDLE hProcess,
 
     ZeroMemory(&mbi, sizeof(mbi));
 
-    if (VirtualQueryEx(hProcess, pAddress, &mbi, sizeof(mbi)) == 0) {
+    if (VirtualQueryEx(hProcess, pAddress, &mbi, sizeof(mbi)) == 0)
+    {
         return FALSE;
     }
     return VirtualProtectEx(hProcess, pAddress, nSize,
@@ -2926,10 +3174,10 @@ BOOL WINAPI DetourVirtualProtectSameExecuteEx(_In_  HANDLE hProcess,
 }
 
 _Success_(return != FALSE)
-BOOL WINAPI DetourVirtualProtectSameExecute(_In_  PVOID pAddress,
-                                            _In_  SIZE_T nSize,
-                                            _In_  DWORD dwNewProtect,
-                                            _Out_ PDWORD pdwOldProtect)
+    BOOL WINAPI DetourVirtualProtectSameExecute(_In_ PVOID pAddress,
+                                                _In_ SIZE_T nSize,
+                                                _In_ DWORD dwNewProtect,
+                                                _Out_ PDWORD pdwOldProtect)
 {
     return DetourVirtualProtectSameExecuteEx(GetCurrentProcess(),
                                              pAddress, nSize, dwNewProtect, pdwOldProtect);
@@ -2937,18 +3185,17 @@ BOOL WINAPI DetourVirtualProtectSameExecute(_In_  PVOID pAddress,
 
 BOOL WINAPI DetourAreSameGuid(_In_ REFGUID left, _In_ REFGUID right)
 {
-    return
-        left.Data1 == right.Data1 &&
-        left.Data2 == right.Data2 &&
-        left.Data3 == right.Data3 &&
-        left.Data4[0] == right.Data4[0] &&
-        left.Data4[1] == right.Data4[1] &&
-        left.Data4[2] == right.Data4[2] &&
-        left.Data4[3] == right.Data4[3] &&
-        left.Data4[4] == right.Data4[4] &&
-        left.Data4[5] == right.Data4[5] &&
-        left.Data4[6] == right.Data4[6] &&
-        left.Data4[7] == right.Data4[7];
+    return (left.Data1 == right.Data1) &&
+           (left.Data2 == right.Data2) &&
+           (left.Data3 == right.Data3) &&
+           (left.Data4[0] == right.Data4[0]) &&
+           (left.Data4[1] == right.Data4[1]) &&
+           (left.Data4[2] == right.Data4[2]) &&
+           (left.Data4[3] == right.Data4[3]) &&
+           (left.Data4[4] == right.Data4[4]) &&
+           (left.Data4[5] == right.Data4[5]) &&
+           (left.Data4[6] == right.Data4[6]) &&
+           (left.Data4[7] == right.Data4[7]);
 }
 
 //  End of File

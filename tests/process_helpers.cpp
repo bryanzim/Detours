@@ -6,10 +6,9 @@
 //
 //  Copyright (c) Microsoft Corporation.  All rights reserved.
 //
-#include "windows.h"
 #include "process_helpers.h"
 
-HRESULT GetProcessFileName(HANDLE process, std::wstring& filename)
+HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename)
 {
     filename.resize(MAX_PATH);
 
