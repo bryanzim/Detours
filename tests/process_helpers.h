@@ -38,5 +38,5 @@ struct TerminateOnScopeExit
     }
 };
 
-HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename);
-HRESULT CreateSuspendedCopy(TerminateOnScopeExit& wrapper);
+[[nodiscard]] HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename);
+[[nodiscard]] HRESULT CreateSuspendedCopy(TerminateOnScopeExit& wrapper);

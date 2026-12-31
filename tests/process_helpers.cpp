@@ -8,11 +8,11 @@
 //
 #include "process_helpers.h"
 
-HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename)
+[[nodiscard]] HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename)
 {
     filename.resize(MAX_PATH);
 
-    DWORD size = static_cast<DWORD>(filename.size()) + 1;
+    DWORD size{ static_cast<DWORD>(filename.size()) + 1U };
     if (QueryFullProcessImageNameW(process, 0, &filename[0], &size))
     {
         filename.resize(size);
@@ -24,16 +24,16 @@ HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename)
     }
 }
 
-HRESULT CreateSuspendedCopy(TerminateOnScopeExit& wrapper)
+[[nodiscard]] HRESULT CreateSuspendedCopy(TerminateOnScopeExit& wrapper)
 {
-    std::wstring location;
-    const auto hr = GetProcessFileName(GetCurrentProcess(), location);
+    std::wstring location{};
+    const auto hr{ GetProcessFileName(GetCurrentProcess(), location) };
     if (FAILED(hr))
     {
         return hr;
     }
 
-    STARTUPINFOW si = { sizeof(si) };
+    STARTUPINFOW si{ sizeof(si) };
     if (!CreateProcessW(location.c_str(), nullptr, nullptr, nullptr, false, CREATE_SUSPENDED, nullptr, nullptr, &si, &wrapper.information))
     {
         return HRESULT_FROM_WIN32(GetLastError());

@@ -889,7 +889,7 @@ struct DetoursIsFunctionPointer<T*> : std::is_function<typename std::remove_poin
 template <
     typename T,
     typename std::enable_if<DetoursIsFunctionPointer<T>::value, int>::type = 0>
-LONG DetourAttach(_Inout_ T* ppPointer,
+[[nodiscard]] LONG DetourAttach(_Inout_ T* ppPointer,
                   _In_ T pDetour) noexcept
 {
     return DetourAttach(
@@ -900,7 +900,7 @@ LONG DetourAttach(_Inout_ T* ppPointer,
 template <
     typename T,
     typename std::enable_if<DetoursIsFunctionPointer<T>::value, int>::type = 0>
-LONG DetourAttachEx(_Inout_ T* ppPointer,
+[[nodiscard]] LONG DetourAttachEx(_Inout_ T* ppPointer,
                     _In_ T pDetour,
                     _Out_opt_ PDETOUR_TRAMPOLINE* ppRealTrampoline,
                     _Out_opt_ T* ppRealTarget,
@@ -917,7 +917,7 @@ LONG DetourAttachEx(_Inout_ T* ppPointer,
 template <
     typename T,
     typename std::enable_if<DetoursIsFunctionPointer<T>::value, int>::type = 0>
-LONG DetourDetach(_Inout_ T* ppPointer,
+[[nodiscard]] LONG DetourDetach(_Inout_ T* ppPointer,
                   _In_ T pDetour) noexcept
 {
     return DetourDetach(

@@ -10,29 +10,29 @@
 //  (once for each supported module format).
 //
 
-#if DETOURS_VERSION != 0x4c0c1 // 0xMAJORcMINORcPATCH
+#if DETOURS_VERSION != 0x4c0c1U // 0xMAJORcMINORcPATCH
 #error detours.h version mismatch
 #endif
 
 // UpdateImports32 aka UpdateImports64
-static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
+[[nodiscard]] static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
                               HMODULE hModule,
                               __in_ecount(nDlls) LPCSTR* plpDlls,
                               DWORD nDlls)
 {
-    BOOL fSucceeded = FALSE;
-    DWORD cbNew = 0;
+    BOOL fSucceeded{ FALSE };
+    DWORD cbNew{ 0U };
 
-    BYTE* pbNew = nullptr;
-    DWORD i;
-    SIZE_T cbRead;
-    DWORD n;
+    BYTE* pbNew{ nullptr };
+    DWORD i{ 0U };
+    SIZE_T cbRead{};
+    DWORD n{ 0U };
 
-    PBYTE pbModule = reinterpret_cast<PBYTE>(hModule);
+    PBYTE pbModule{ reinterpret_cast<PBYTE>(hModule) };
 
-    IMAGE_DOS_HEADER idh;
+    IMAGE_DOS_HEADER idh{};
     ZeroMemory(&idh, sizeof(idh));
-    if (!ReadProcessMemory(hProcess, pbModule, &idh, sizeof(idh), &cbRead) || (cbRead < sizeof(idh)))
+    if ((!ReadProcessMemory(hProcess, pbModule, &idh, sizeof(idh), &cbRead)) || (cbRead < sizeof(idh)))
     {
 
         DETOUR_TRACE(("ReadProcessMemory(idh@%p..%p) failed: %lu\n",
@@ -47,10 +47,10 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
         return fSucceeded;
     }
 
-    IMAGE_NT_HEADERS_XX inh;
+    IMAGE_NT_HEADERS_XX inh{};
     ZeroMemory(&inh, sizeof(inh));
 
-    if (!ReadProcessMemory(hProcess, pbModule + idh.e_lfanew, &inh, sizeof(inh), &cbRead) || (cbRead < sizeof(inh)))
+    if ((!ReadProcessMemory(hProcess, pbModule + idh.e_lfanew, &inh, sizeof(inh), &cbRead)) || (cbRead < sizeof(inh)))
     {
         DETOUR_TRACE(("ReadProcessMemory(inh@%p..%p) failed: %lu\n",
                       pbModule + idh.e_lfanew,
@@ -68,17 +68,17 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
     }
 
     // Zero out the bound table so loader doesn't use it instead of our new table.
-    inh.BOUND_DIRECTORY.VirtualAddress = 0;
-    inh.BOUND_DIRECTORY.Size = 0;
+    inh.BOUND_DIRECTORY.VirtualAddress = 0U;
+    inh.BOUND_DIRECTORY.Size = 0U;
 
     // Find the size of the mapped file.
-    DWORD dwSec = idh.e_lfanew +
+    DWORD dwSec(idh.e_lfanew +
                   FIELD_OFFSET(IMAGE_NT_HEADERS_XX, OptionalHeader) +
-                  inh.FileHeader.SizeOfOptionalHeader;
+                  inh.FileHeader.SizeOfOptionalHeader);
 
-    for (i = 0; i < inh.FileHeader.NumberOfSections; ++i)
+    for (i = 0U; i < inh.FileHeader.NumberOfSections; ++i)
     {
-        IMAGE_SECTION_HEADER ish;
+        IMAGE_SECTION_HEADER ish{};
         ZeroMemory(&ish, sizeof(ish));
 
         if (!ReadProcessMemory(hProcess, pbModule + dwSec + sizeof(ish) * i, &ish,
@@ -101,7 +101,7 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
         // section boundary, the loader will not find it. So we provide one
         // explicitly to avoid the search.
         //
-        if ((inh.IAT_DIRECTORY.VirtualAddress == 0) &&
+        if ((inh.IAT_DIRECTORY.VirtualAddress == 0U) &&
             (inh.IMPORT_DIRECTORY.VirtualAddress >= ish.VirtualAddress) &&
             (inh.IMPORT_DIRECTORY.VirtualAddress < ish.VirtualAddress + ish.SizeOfRawData))
         {
@@ -111,18 +111,18 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
         }
     }
 
-    if ((inh.IMPORT_DIRECTORY.VirtualAddress != 0) && (inh.IMPORT_DIRECTORY.Size == 0))
+    if ((inh.IMPORT_DIRECTORY.VirtualAddress != 0U) && (inh.IMPORT_DIRECTORY.Size == 0U))
     {
 
         // Don't worry about changing the PE file,
         // because the load information of the original PE header has been saved and will be restored.
         // The change here is just for the following code to work normally
 
-        PIMAGE_IMPORT_DESCRIPTOR pImageImport = reinterpret_cast<PIMAGE_IMPORT_DESCRIPTOR>((pbModule + inh.IMPORT_DIRECTORY.VirtualAddress));
+        PIMAGE_IMPORT_DESCRIPTOR pImageImport{ reinterpret_cast<PIMAGE_IMPORT_DESCRIPTOR>((pbModule + inh.IMPORT_DIRECTORY.VirtualAddress)) };
 
         do
         {
-            IMAGE_IMPORT_DESCRIPTOR ImageImport;
+            IMAGE_IMPORT_DESCRIPTOR ImageImport{};
             if (!ReadProcessMemory(hProcess, pImageImport, &ImageImport, sizeof(ImageImport), nullptr))
             {
                 DETOUR_TRACE(("ReadProcessMemory failed: %lu\n", GetLastError()));
@@ -136,7 +136,7 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
             ++pImageImport;
         } while (TRUE);
 
-        DWORD dwLastError = GetLastError();
+        DWORD dwLastError{ GetLastError() };
         OutputDebugString(TEXT("[This PE file has an import table, but the import table size is marked as 0. This is an error.")
                               TEXT("If it is not repaired, the launched program will not work properly, Detours has automatically repaired its import table size for you! ! !]\r\n"));
         if (GetLastError() != dwLastError)
@@ -153,41 +153,41 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
     // Calculate new import directory size.  Note that since inh is from another
     // process, inh could have been corrupted. We need to protect against
     // integer overflow in allocation calculations.
-    DWORD nOldDlls = inh.IMPORT_DIRECTORY.Size / sizeof(IMAGE_IMPORT_DESCRIPTOR);
-    DWORD obRem;
+    DWORD nOldDlls(inh.IMPORT_DIRECTORY.Size / sizeof(IMAGE_IMPORT_DESCRIPTOR));
+    DWORD obRem{};
     if (DWordMult(sizeof(IMAGE_IMPORT_DESCRIPTOR), nDlls, &obRem) != S_OK)
     {
         DETOUR_TRACE(("too many new DLLs.\n"));
         goto finish;
     }
-    DWORD obOld;
+    DWORD obOld{};
     if (DWordAdd(obRem, sizeof(IMAGE_IMPORT_DESCRIPTOR) * nOldDlls, &obOld) != S_OK)
     {
         DETOUR_TRACE(("DLL entries overflow.\n"));
         goto finish;
     }
-    DWORD obTab = PadToDwordPtr(obOld);
+    DWORD obTab{ PadToDwordPtr(obOld) };
     // Check for integer overflow.
     if (obTab < obOld)
     {
         DETOUR_TRACE(("DLL entries padding overflow.\n"));
         goto finish;
     }
-    DWORD stSize;
+    DWORD stSize{};
     if (DWordMult(sizeof(DWORD_XX) * 4, nDlls, &stSize) != S_OK)
     {
         DETOUR_TRACE(("String table overflow.\n"));
         goto finish;
     }
-    DWORD obDll;
+    DWORD obDll{};
     if (DWordAdd(obTab, stSize, &obDll) != S_OK)
     {
         DETOUR_TRACE(("Import table size overflow\n"));
         goto finish;
     }
-    DWORD obStr = obDll;
+    DWORD obStr{ obDll };
     cbNew = obStr;
-    for (n = 0; n < nDlls; ++n)
+    for (n = 0U; n < nDlls; ++n)
     {
         if (DWordAdd(cbNew, PadToDword(static_cast<DWORD>(std::strlen(plpDlls[n])) + 1), &cbNew) != S_OK)
         {
@@ -203,28 +203,28 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
     }
     ZeroMemory(pbNew, cbNew);
 
-    PBYTE pbBase = pbModule;
-    PBYTE pbNext = pbBase + inh.OptionalHeader.BaseOfCode + inh.OptionalHeader.SizeOfCode + inh.OptionalHeader.SizeOfInitializedData + inh.OptionalHeader.SizeOfUninitializedData;
+    PBYTE pbBase{ pbModule };
+    PBYTE pbNext{ pbBase + inh.OptionalHeader.BaseOfCode + inh.OptionalHeader.SizeOfCode + inh.OptionalHeader.SizeOfInitializedData + inh.OptionalHeader.SizeOfUninitializedData };
     if (pbBase < pbNext)
     {
         pbBase = pbNext;
     }
     DETOUR_TRACE(("pbBase = %p\n", pbBase));
 
-    PBYTE pbNewIid = FindAndAllocateNearBase(hProcess, pbModule, pbBase, cbNew);
+    PBYTE pbNewIid{ FindAndAllocateNearBase(hProcess, pbModule, pbBase, cbNew) };
     if (pbNewIid == nullptr)
     {
         DETOUR_TRACE(("FindAndAllocateNearBase failed.\n"));
         goto finish;
     }
 
-    PIMAGE_IMPORT_DESCRIPTOR piid = reinterpret_cast<PIMAGE_IMPORT_DESCRIPTOR>(pbNew);
-    IMAGE_THUNK_DATAXX* pt = nullptr;
+    PIMAGE_IMPORT_DESCRIPTOR piid{ reinterpret_cast<PIMAGE_IMPORT_DESCRIPTOR>(pbNew) };
+    IMAGE_THUNK_DATAXX* pt{ nullptr };
 
-    DWORD obBase = static_cast<DWORD>(pbNewIid - pbModule);
-    DWORD dwProtect = 0;
+    DWORD obBase{ static_cast<DWORD>(pbNewIid - pbModule) };
+    DWORD dwProtect{ 0U };
 
-    if (inh.IMPORT_DIRECTORY.VirtualAddress != 0)
+    if (inh.IMPORT_DIRECTORY.VirtualAddress != 0U)
     {
         // Read the old import directory if it exists.
         DETOUR_TRACE(("IMPORT_DIRECTORY perms=%lx\n", dwProtect));
@@ -241,9 +241,9 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
         }
     }
 
-    for (n = 0; n < nDlls; ++n)
+    for (n = 0U; n < nDlls; ++n)
     {
-        HRESULT hrRet = StringCchCopyA(reinterpret_cast<char*>(pbNew) + obStr, cbNew - obStr, plpDlls[n]);
+        HRESULT hrRet{ StringCchCopyA(reinterpret_cast<char*>(pbNew) + obStr, cbNew - obStr, plpDlls[n]) };
         if (FAILED(hrRet))
         {
             DETOUR_TRACE(("StringCchCopyA failed: %08lx\n", hrRet));
@@ -260,22 +260,22 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
             goto finish;
         }
 
-        DWORD nOffset = obTab + (sizeof(IMAGE_THUNK_DATAXX) * (4 * n));
+        DWORD nOffset(obTab + (sizeof(IMAGE_THUNK_DATAXX) * (4 * n)));
         piid[n].OriginalFirstThunk = obBase + nOffset;
 
         // We need 2 thunks for the import table and 2 thunks for the IAT.
         // One for an ordinal import and one to mark the end of the list.
         pt = (reinterpret_cast<IMAGE_THUNK_DATAXX*>((pbNew + nOffset)));
         pt[0].u1.Ordinal = IMAGE_ORDINAL_FLAG_XX + 1;
-        pt[1].u1.Ordinal = 0;
+        pt[1].u1.Ordinal = 0U;
 
         nOffset = obTab + (sizeof(IMAGE_THUNK_DATAXX) * ((4 * n) + 2));
         piid[n].FirstThunk = obBase + nOffset;
         pt = (reinterpret_cast<IMAGE_THUNK_DATAXX*>((pbNew + nOffset)));
         pt[0].u1.Ordinal = IMAGE_ORDINAL_FLAG_XX + 1;
-        pt[1].u1.Ordinal = 0;
-        piid[n].TimeDateStamp = 0;
-        piid[n].ForwarderChain = 0;
+        pt[1].u1.Ordinal = 0U;
+        piid[n].TimeDateStamp = 0U;
+        piid[n].ForwarderChain = 0U;
         piid[n].Name = obBase + obStr;
 
         obStr += PadToDword(static_cast<DWORD>(std::strlen(plpDlls[n])) + 1);
@@ -283,7 +283,7 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
     _Analysis_assume_(obStr <= cbNew);
 
 #if 0
-    for (i = 0; i < nDlls + nOldDlls; ++i) {
+    for (i = 0U; i < nDlls + nOldDlls; ++i) {
         DETOUR_TRACE(("%8d. Look=%08x Time=%08x Fore=%08x Name=%08x Addr=%08x\n",
                       i,
                       piid[i].OriginalFirstThunk,
@@ -291,7 +291,7 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
                       piid[i].ForwarderChain,
                       piid[i].Name,
                       piid[i].FirstThunk));
-        if ((piid[i].OriginalFirstThunk == 0) && (piid[i].FirstThunk == 0)) {
+        if ((piid[i].OriginalFirstThunk == 0U) && (piid[i].FirstThunk == 0U)) {
             break;
         }
     }
@@ -312,7 +312,7 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
     // so we couldn't fix the missing IAT above. We still need to explicitly
     // provide an IAT to prevent to loader from looking for one.
     //
-    if (inh.IAT_DIRECTORY.VirtualAddress == 0)
+    if (inh.IAT_DIRECTORY.VirtualAddress == 0U)
     {
         inh.IAT_DIRECTORY.VirtualAddress = obBase;
         inh.IAT_DIRECTORY.Size = cbNew;
@@ -330,7 +330,7 @@ static BOOL UPDATE_IMPORTS_XX(HANDLE hProcess,
         goto finish;
     }
 
-    inh.OptionalHeader.CheckSum = 0;
+    inh.OptionalHeader.CheckSum = 0U;
 
     if (!WriteProcessMemory(hProcess, pbModule, &idh, sizeof(idh), nullptr))
     {

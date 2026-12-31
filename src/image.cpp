@@ -17,9 +17,10 @@
 #define DETOURS_INTERNAL
 #include "detours.h"
 
+#include <array>
 #include <cstring>
 
-#if DETOURS_VERSION != 0x4c0c1 // 0xMAJORcMINORcPATCH
+#if DETOURS_VERSION != 0x4c0c1U // 0xMAJORcMINORcPATCH
 #error detours.h version mismatch
 #endif
 
@@ -37,27 +38,27 @@ namespace Detour
                 _Deref_out_range_(<=, _String_length_(psz))
                     _Out_ std::size_t* pcch)
     {
-        HRESULT hr = S_OK;
-        std::size_t cchMaxPrev = cchMax;
+        HRESULT hr{ S_OK };
+        std::size_t cchMaxPrev{ cchMax };
 
         if (cchMax > 2147483647)
         {
             return ERROR_INVALID_PARAMETER;
         }
 
-        while (cchMax && (*psz != '\0'))
+        while ((cchMax != 0U) && (*psz != '\0'))
         {
             ++psz;
             --cchMax;
         }
 
-        if (cchMax == 0)
+        if (cchMax == 0U)
         {
             // the string is longer than cchMax
             hr = ERROR_INVALID_PARAMETER;
         }
 
-        if (SUCCEEDED(hr) && pcch)
+        if ((SUCCEEDED(hr)) && (pcch != nullptr))
         {
             *pcch = cchMaxPrev - cchMax;
         }
@@ -70,22 +71,22 @@ namespace Detour
         _In_ std::size_t cchDest,
         _In_ LPCSTR pszSrc)
     {
-        HRESULT hr = S_OK;
+        HRESULT hr{ S_OK };
 
-        if (cchDest == 0)
+        if (cchDest == 0U)
         {
             // can not null terminate a zero-byte dest buffer
             hr = ERROR_INVALID_PARAMETER;
         }
         else
         {
-            while (cchDest && (*pszSrc != '\0'))
+            while ((cchDest != 0U) && (*pszSrc != '\0'))
             {
                 *pszDest++ = *++pszSrc;
                 --cchDest;
             }
 
-            if (cchDest == 0)
+            if (cchDest == 0U)
             {
                 // we are going to truncate pszDest
                 --pszDest;
@@ -103,8 +104,8 @@ namespace Detour
         _In_ std::size_t cchDest,
         _In_ LPCSTR pszSrc)
     {
-        HRESULT hr;
-        std::size_t cchDestCurrent;
+        HRESULT hr{};
+        std::size_t cchDestCurrent{};
 
         if (cchDest > 2147483647)
         {
@@ -113,7 +114,7 @@ namespace Detour
 
         hr = StringCchLengthA(pszDest, cchDest, &cchDestCurrent);
 
-        if (SUCCEEDED(hr) && (cchDestCurrent < cchDest))
+        if ((SUCCEEDED(hr)) && (cchDestCurrent < cchDest))
         {
             hr = StringCchCopyA(pszDest + cchDestCurrent,
                                 cchDest - cchDestCurrent,
@@ -132,7 +133,7 @@ namespace Detour
         friend class CImage;
 
     public:
-        CImageData(PBYTE pbData, DWORD cbData);
+        explicit CImageData(PBYTE pbData, DWORD cbData);
         ~CImageData();
 
         PBYTE Enumerate(GUID* pGuid, DWORD* pcbData, DWORD* pnIterator);
@@ -142,7 +143,7 @@ namespace Detour
         BOOL Delete(REFGUID rguid);
         BOOL Purge();
 
-        BOOL IsEmpty() { return m_cbData == 0; }
+        [[nodiscard]] BOOL IsEmpty() const noexcept { return m_cbData == 0U; }
         BOOL IsValid();
 
     protected:
@@ -150,9 +151,9 @@ namespace Detour
 
     protected:
         _Field_size_(m_cbAlloc)
-            PBYTE m_pbData;
-        DWORD m_cbData;
-        DWORD m_cbAlloc;
+            PBYTE m_pbData{};
+        DWORD m_cbData{};
+        DWORD m_cbAlloc{};
     };
 
     class CImageImportName;
@@ -163,23 +164,23 @@ namespace Detour
         friend class CImageImportName;
 
     public:
-        CImageImportFile();
+        explicit CImageImportFile();
         ~CImageImportFile();
 
     public:
-        CImageImportFile* m_pNextFile;
-        BOOL m_fByway;
+        CImageImportFile* m_pNextFile{};
+        BOOL m_fByway{};
 
         _Field_size_(m_nImportNames)
-            CImageImportName* m_pImportNames;
-        DWORD m_nImportNames;
+            CImageImportName* m_pImportNames{};
+        DWORD m_nImportNames{};
 
-        DWORD m_rvaOriginalFirstThunk;
-        DWORD m_rvaFirstThunk;
+        DWORD m_rvaOriginalFirstThunk{};
+        DWORD m_rvaFirstThunk{};
 
-        DWORD m_nForwarderChain;
-        LPCSTR m_pszOrig;
-        LPCSTR m_pszName;
+        DWORD m_nForwarderChain{};
+        LPCSTR m_pszOrig{};
+        LPCSTR m_pszName{};
     };
 
     class CImageImportName
@@ -188,15 +189,15 @@ namespace Detour
         friend class CImageImportFile;
 
     public:
-        CImageImportName();
+        explicit CImageImportName();
         ~CImageImportName();
 
     public:
-        WORD m_nHint;
-        ULONG m_nOrig;
-        ULONG m_nOrdinal;
-        LPCSTR m_pszOrig;
-        LPCSTR m_pszName;
+        WORD m_nHint{};
+        ULONG m_nOrig{};
+        ULONG m_nOrdinal{};
+        LPCSTR m_pszOrig{};
+        LPCSTR m_pszName{};
     };
 
     class CImage
@@ -207,10 +208,10 @@ namespace Detour
         friend class CImageImportName;
 
     public:
-        CImage();
+        explicit CImage();
         ~CImage();
 
-        static CImage* IsValid(PDETOUR_BINARY pBinary);
+        [[nodiscard]] static CImage* IsValid(PDETOUR_BINARY pBinary);
 
     public: // File Functions
         BOOL Read(HANDLE hFile);
@@ -255,7 +256,7 @@ namespace Detour
         CImageImportFile* NewByway(_In_ LPCSTR pszName);
 
     private:
-        DWORD m_dwValidSignature;
+        DWORD m_dwValidSignature{};
         CImageData* m_pImageData; // Read & Write
 
         HANDLE m_hMap; // Read & Write
@@ -266,76 +267,76 @@ namespace Detour
 
         IMAGE_DOS_HEADER m_DosHeader; // Read & Write
         IMAGE_NT_HEADERS m_NtHeader;  // Read & Write
-        IMAGE_SECTION_HEADER m_SectionHeaders[IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
+        std::array<IMAGE_SECTION_HEADER, IMAGE_NUMBEROF_DIRECTORY_ENTRIES> m_SectionHeaders{};
 
-        DWORD m_nPrePE;
-        DWORD m_cbPrePE;
-        DWORD m_cbPostPE;
+        DWORD m_nPrePE{};
+        DWORD m_cbPrePE{};
+        DWORD m_cbPostPE{};
 
-        DWORD m_nPeOffset;
-        DWORD m_nSectionsOffset;
-        DWORD m_nExtraOffset;
-        DWORD m_nFileSize;
+        DWORD m_nPeOffset{};
+        DWORD m_nSectionsOffset{};
+        DWORD m_nExtraOffset{};
+        DWORD m_nFileSize{};
 
-        DWORD m_nOutputVirtAddr;
-        DWORD m_nOutputVirtSize;
-        DWORD m_nOutputFileAddr;
+        DWORD m_nOutputVirtAddr{};
+        DWORD m_nOutputVirtSize{};
+        DWORD m_nOutputFileAddr{};
 
         _Field_size_(m_cbOutputBuffer)
-            PBYTE m_pbOutputBuffer;
-        DWORD m_cbOutputBuffer;
+            PBYTE m_pbOutputBuffer{};
+        DWORD m_cbOutputBuffer{};
 
-        CImageImportFile* m_pImportFiles;
-        DWORD m_nImportFiles;
+        CImageImportFile* m_pImportFiles{};
+        DWORD m_nImportFiles{};
 
-        BOOL m_fHadDetourSection;
+        BOOL m_fHadDetourSection{};
 
     private:
         enum
         {
-            DETOUR_IMAGE_VALID_SIGNATURE = 0xfedcba01, // "Dtr\0"
+            DETOUR_IMAGE_VALID_SIGNATURE = 0xfedcba01U, // "Dtr\0"
         };
     };
 
     //////////////////////////////////////////////////////////////////////////////
     //
-    static BYTE s_rbDosCode[0x10] = {
-        0x0E, 0x1F, 0xBA, 0x0E, 0x00, 0xB4, 0x09, 0xCD,
-        0x21, 0xB8, 0x01, 0x4C, 0xCD, 0x21, '*', '*'
+    static std::array<BYTE, 0x10U> s_rbDosCode{
+        0x0EU, 0x1FU, 0xBAU, 0x0EU, 0x00U, 0xB4U, 0x09U, 0xCDU,
+        0x21U, 0xB8U, 0x01U, 0x4CU, 0xCDU, 0x21U, '*', '*'
     };
 
-    static inline DWORD Max(DWORD a, DWORD b)
+    [[nodiscard]] static constexpr DWORD Max(DWORD a, DWORD b) noexcept
     {
-        return a > b ? a : b;
+        return (a > b) ? a : b;
     }
 
-    static inline DWORD Align(DWORD a, DWORD size)
+    [[nodiscard]] static constexpr DWORD Align(DWORD a, DWORD size) noexcept
     {
         --size;
         return (a + size) & ~size;
     }
 
-    static inline DWORD QuadAlign(DWORD a)
+    [[nodiscard]] static constexpr DWORD QuadAlign(DWORD a) noexcept
     {
-        return Align(a, 8);
+        return Align(a, 8U);
     }
 
-    static LPCSTR DuplicateString(_In_ LPCSTR pszIn)
+    [[nodiscard]] static LPCSTR DuplicateString(_In_ LPCSTR pszIn)
     {
         if (pszIn == nullptr)
         {
             return nullptr;
         }
 
-        std::size_t cch;
-        HRESULT hr = StringCchLengthA(pszIn, 8192, &cch);
+        std::size_t cch{};
+        HRESULT hr{ StringCchLengthA(pszIn, 8192, &cch) };
         if (FAILED(hr))
         {
             SetLastError(ERROR_INVALID_PARAMETER);
             return nullptr;
         }
 
-        PCHAR pszOut = new NOTHROW CHAR[cch + 1];
+        PCHAR const pszOut{ new NOTHROW CHAR[cch + 1] };
         if (pszOut == nullptr)
         {
             SetLastError(ERROR_OUTOFMEMORY);
@@ -368,10 +369,10 @@ namespace Detour
         m_fByway = FALSE;
 
         m_pImportNames = nullptr;
-        m_nImportNames = 0;
+        m_nImportNames = 0U;
 
-        m_rvaOriginalFirstThunk = 0;
-        m_rvaFirstThunk = 0;
+        m_rvaOriginalFirstThunk = 0U;
+        m_rvaFirstThunk = 0U;
 
         m_nForwarderChain = static_cast<UINT>(0);
         m_pszName = nullptr;
@@ -389,7 +390,7 @@ namespace Detour
         {
             delete[] m_pImportNames;
             m_pImportNames = nullptr;
-            m_nImportNames = 0;
+            m_nImportNames = 0U;
         }
         if (m_pszName)
         {
@@ -405,9 +406,9 @@ namespace Detour
 
     CImageImportName::CImageImportName()
     {
-        m_nOrig = 0;
-        m_nOrdinal = 0;
-        m_nHint = 0;
+        m_nOrig = 0U;
+        m_nOrdinal = 0U;
+        m_nHint = 0U;
         m_pszName = nullptr;
         m_pszOrig = nullptr;
     }
@@ -432,14 +433,14 @@ namespace Detour
     {
         m_pbData = pbData;
         m_cbData = cbData;
-        m_cbAlloc = 0;
+        m_cbAlloc = 0U;
     }
 
     CImageData::~CImageData()
     {
         IsValid();
 
-        if (m_cbAlloc == 0)
+        if (m_cbAlloc == 0U)
         {
             m_pbData = nullptr;
         }
@@ -448,8 +449,8 @@ namespace Detour
             delete[] m_pbData;
             m_pbData = nullptr;
         }
-        m_cbData = 0;
-        m_cbAlloc = 0;
+        m_cbData = 0U;
+        m_cbAlloc = 0U;
     }
 
     BOOL CImageData::SizeTo(DWORD cbData)
@@ -461,7 +462,7 @@ namespace Detour
             return TRUE;
         }
 
-        PBYTE pbNew = new NOTHROW BYTE[cbData];
+        PBYTE const pbNew{ new NOTHROW BYTE[cbData] };
         if (pbNew == nullptr)
         {
             SetLastError(ERROR_OUTOFMEMORY);
@@ -487,7 +488,7 @@ namespace Detour
 
     BOOL CImageData::Purge()
     {
-        m_cbData = 0;
+        m_cbData = 0U;
 
         IsValid();
 
@@ -501,18 +502,18 @@ namespace Detour
             return TRUE;
         }
 
-        PBYTE pbBeg = m_pbData;
-        PBYTE pbEnd = m_pbData + m_cbData;
+        PBYTE const pbBeg{ m_pbData };
+        PBYTE const pbEnd{ m_pbData + m_cbData };
 
-        for (PBYTE pbIter = pbBeg; pbIter < pbEnd;)
+        for (PBYTE pbIter{ pbBeg }; pbIter < pbEnd;)
         {
-            PDETOUR_SECTION_RECORD pRecord = reinterpret_cast<PDETOUR_SECTION_RECORD>(pbIter);
+            PDETOUR_SECTION_RECORD const pRecord{ reinterpret_cast<PDETOUR_SECTION_RECORD>(pbIter) };
 
             if (pRecord->cbBytes < sizeof(DETOUR_SECTION_RECORD))
             {
                 return FALSE;
             }
-            if (pRecord->nReserved != 0)
+            if (pRecord->nReserved != 0U)
             {
                 return FALSE;
             }
@@ -532,7 +533,7 @@ namespace Detour
 
             if (pcbData)
             {
-                *pcbData = 0;
+                *pcbData = 0U;
             }
             if (pGuid)
             {
@@ -541,7 +542,7 @@ namespace Detour
             return nullptr;
         }
 
-        PDETOUR_SECTION_RECORD pRecord = reinterpret_cast<PDETOUR_SECTION_RECORD>(m_pbData + *pnIterator);
+        PDETOUR_SECTION_RECORD const pRecord{ reinterpret_cast<PDETOUR_SECTION_RECORD>(m_pbData + *pnIterator) };
 
         if (pGuid)
         {
@@ -560,10 +561,10 @@ namespace Detour
     {
         IsValid();
 
-        DWORD cbBytes = sizeof(DETOUR_SECTION_RECORD);
-        for (DWORD nOffset = 0; nOffset < m_cbData; nOffset += cbBytes)
+        DWORD cbBytes(sizeof(DETOUR_SECTION_RECORD));
+        for (DWORD nOffset{ 0U }; nOffset < m_cbData; nOffset += cbBytes)
         {
-            PDETOUR_SECTION_RECORD pRecord = reinterpret_cast<PDETOUR_SECTION_RECORD>(m_pbData + nOffset);
+            PDETOUR_SECTION_RECORD const pRecord{ reinterpret_cast<PDETOUR_SECTION_RECORD>(m_pbData + nOffset) };
 
             cbBytes = pRecord->cbBytes;
             if (cbBytes > m_cbData)
@@ -584,7 +585,7 @@ namespace Detour
 
         if (pcbData)
         {
-            *pcbData = 0;
+            *pcbData = 0U;
         }
         return nullptr;
     }
@@ -593,8 +594,8 @@ namespace Detour
     {
         IsValid();
 
-        PBYTE pbFound = nullptr;
-        DWORD cbFound = 0;
+        PBYTE pbFound{ nullptr };
+        DWORD cbFound{ 0U };
 
         pbFound = Find(rguid, &cbFound);
         if (pbFound == nullptr)
@@ -606,8 +607,8 @@ namespace Detour
         pbFound -= sizeof(DETOUR_SECTION_RECORD);
         cbFound += sizeof(DETOUR_SECTION_RECORD);
 
-        PBYTE pbRestData = pbFound + cbFound;
-        const DWORD cbRestData = m_cbData - static_cast<LONG>(pbRestData - m_pbData);
+        PBYTE const pbRestData{ pbFound + cbFound };
+        const DWORD cbRestData{ m_cbData - static_cast<LONG>(pbRestData - m_pbData) };
 
         if (cbRestData)
         {
@@ -624,19 +625,19 @@ namespace Detour
         IsValid();
         Delete(rguid);
 
-        const DWORD cbAlloc = QuadAlign(cbData);
+        const DWORD cbAlloc{ QuadAlign(cbData) };
 
         if (!SizeTo(m_cbData + cbAlloc + sizeof(DETOUR_SECTION_RECORD)))
         {
             return nullptr;
         }
 
-        PDETOUR_SECTION_RECORD pRecord = reinterpret_cast<PDETOUR_SECTION_RECORD>(m_pbData + m_cbData);
+        PDETOUR_SECTION_RECORD const pRecord{ reinterpret_cast<PDETOUR_SECTION_RECORD>(m_pbData + m_cbData) };
         pRecord->cbBytes = cbAlloc + sizeof(DETOUR_SECTION_RECORD);
-        pRecord->nReserved = 0;
+        pRecord->nReserved = 0U;
         pRecord->guid = rguid;
 
-        PBYTE pbDest = reinterpret_cast<PBYTE>(pRecord + 1);
+        PBYTE const pbDest{ reinterpret_cast<PBYTE>(pRecord + 1) };
         if (pbData)
         {
             CopyMemory(pbDest, pbData, cbData);
@@ -664,17 +665,17 @@ namespace Detour
     class CImageThunks
     {
     private:
-        CImage* m_pImage;
-        PIMAGE_THUNK_DATA m_pThunks;
-        DWORD m_nThunks;
-        DWORD m_nThunksMax;
-        DWORD m_nThunkVirtAddr;
+        CImage* m_pImage{};
+        PIMAGE_THUNK_DATA m_pThunks{};
+        DWORD m_nThunks{};
+        DWORD m_nThunksMax{};
+        DWORD m_nThunkVirtAddr{};
 
     public:
-        CImageThunks(CImage* pImage, DWORD nThunksMax, DWORD* pnAddr)
+        explicit CImageThunks(CImage* pImage, DWORD nThunksMax, DWORD* pnAddr)
         {
             m_pImage = pImage;
-            m_nThunks = 0;
+            m_nThunks = 0U;
             m_nThunksMax = nThunksMax;
             m_pThunks = reinterpret_cast<PIMAGE_THUNK_DATA>(m_pImage->AllocateOutput(sizeof(IMAGE_THUNK_DATA) * nThunksMax,
                                                                                      &m_nThunkVirtAddr));
@@ -688,7 +689,7 @@ namespace Detour
                 *pnVirtAddr = m_nThunkVirtAddr;
                 return m_pThunks;
             }
-            *pnVirtAddr = 0;
+            *pnVirtAddr = 0U;
             return nullptr;
         }
 
@@ -703,7 +704,7 @@ namespace Detour
                 m_pThunks->u1.Ordinal = nData;
                 return ++m_pThunks;
             }
-            *pnVirtAddr = 0;
+            *pnVirtAddr = 0U;
             return nullptr;
         }
 
@@ -718,17 +719,17 @@ namespace Detour
     class CImageChars
     {
     private:
-        CImage* m_pImage;
-        PCHAR m_pChars;
-        DWORD m_nChars;
-        DWORD m_nCharsMax;
-        DWORD m_nCharVirtAddr;
+        CImage* m_pImage{};
+        PCHAR m_pChars{};
+        DWORD m_nChars{};
+        DWORD m_nCharsMax{};
+        DWORD m_nCharVirtAddr{};
 
     public:
-        CImageChars(CImage* pImage, _In_ DWORD nCharsMax, _Out_ DWORD* pnAddr)
+        explicit CImageChars(CImage* pImage, _In_ DWORD nCharsMax, _Out_ DWORD* pnAddr)
         {
             m_pImage = pImage;
-            m_nChars = 0;
+            m_nChars = 0U;
             m_nCharsMax = nCharsMax;
             m_pChars = reinterpret_cast<PCHAR>(m_pImage->AllocateOutput(nCharsMax, &m_nCharVirtAddr));
             *pnAddr = m_nCharVirtAddr;
@@ -736,17 +737,17 @@ namespace Detour
 
         LPCSTR Allocate(_In_ LPCSTR pszString, _Out_ DWORD* pnVirtAddr)
         {
-            DWORD nLen = static_cast<DWORD>(std::strlen(pszString)) + 1;
-            nLen += (nLen & 1);
+            DWORD nLen{ static_cast<DWORD>(std::strlen(pszString)) + 1U };
+            nLen += (nLen & 1U);
 
             if (m_nChars + nLen > m_nCharsMax)
             {
-                *pnVirtAddr = 0;
+                *pnVirtAddr = 0U;
                 return nullptr;
             }
 
             *pnVirtAddr = m_nCharVirtAddr;
-            const HRESULT hrRet = StringCchCopyA(m_pChars, m_nCharsMax, pszString);
+            const HRESULT hrRet{ StringCchCopyA(m_pChars, m_nCharsMax, pszString) };
 
             if (FAILED(hrRet))
             {
@@ -764,19 +765,19 @@ namespace Detour
 
         LPCSTR Allocate(_In_ LPCSTR pszString, _In_ DWORD nHint, _Out_ DWORD* pnVirtAddr)
         {
-            DWORD nLen = static_cast<DWORD>(std::strlen(pszString)) + 1 + sizeof(USHORT);
-            nLen += (nLen & 1);
+            DWORD nLen(static_cast<DWORD>(std::strlen(pszString)) + 1U + sizeof(USHORT));
+            nLen += (nLen & 1U);
 
             if (m_nChars + nLen > m_nCharsMax)
             {
-                *pnVirtAddr = 0;
+                *pnVirtAddr = 0U;
                 return nullptr;
             }
 
             *pnVirtAddr = m_nCharVirtAddr;
             *reinterpret_cast<USHORT*>(m_pChars) = static_cast<USHORT>(nHint);
 
-            const HRESULT hrRet = StringCchCopyA(m_pChars + sizeof(USHORT), m_nCharsMax, pszString);
+            const HRESULT hrRet{ StringCchCopyA(m_pChars + sizeof(USHORT), m_nCharsMax, pszString) };
             if (FAILED(hrRet))
             {
                 return nullptr;
@@ -803,7 +804,7 @@ namespace Detour
     {
         if (pBinary)
         {
-            CImage* pImage = static_cast<CImage*>(pBinary);
+            CImage* pImage{ static_cast<CImage*>(pBinary) };
 
             if (pImage->m_dwValidSignature == DETOUR_IMAGE_VALID_SIGNATURE)
             {
@@ -821,16 +822,16 @@ namespace Detour
         m_hMap = nullptr;
         m_pMap = nullptr;
 
-        m_nPeOffset = 0;
-        m_nSectionsOffset = 0;
+        m_nPeOffset = 0U;
+        m_nSectionsOffset = 0U;
 
         m_pbOutputBuffer = nullptr;
-        m_cbOutputBuffer = 0;
+        m_cbOutputBuffer = 0U;
 
         m_pImageData = nullptr;
 
         m_pImportFiles = nullptr;
-        m_nImportFiles = 0;
+        m_nImportFiles = 0U;
 
         m_fHadDetourSection = FALSE;
     }
@@ -838,7 +839,7 @@ namespace Detour
     CImage::~CImage()
     {
         Close();
-        m_dwValidSignature = 0;
+        m_dwValidSignature = 0U;
     }
 
     BOOL CImage::Close()
@@ -847,7 +848,7 @@ namespace Detour
         {
             delete m_pImportFiles;
             m_pImportFiles = nullptr;
-            m_nImportFiles = 0;
+            m_nImportFiles = 0U;
         }
 
         if (m_pImageData)
@@ -872,7 +873,7 @@ namespace Detour
         {
             delete[] m_pbOutputBuffer;
             m_pbOutputBuffer = nullptr;
-            m_cbOutputBuffer = 0;
+            m_cbOutputBuffer = 0U;
         }
         return TRUE;
     }
@@ -936,7 +937,7 @@ namespace Detour
             }
             cbData = FileAlign(cbData);
 
-            PBYTE pOutput = new NOTHROW BYTE[cbData];
+            PBYTE const pOutput{ new NOTHROW BYTE[cbData] };
             if (pOutput == nullptr)
             {
                 SetLastError(ERROR_OUTOFMEMORY);
@@ -963,7 +964,7 @@ namespace Detour
     {
         cbData = QuadAlign(cbData);
 
-        PBYTE pbData = m_pbOutputBuffer + m_nOutputVirtSize;
+        PBYTE const pbData{ m_pbOutputBuffer + m_nOutputVirtSize };
 
         *pnVirtAddr = m_nOutputVirtAddr + m_nOutputVirtSize;
         m_nOutputVirtSize += cbData;
@@ -995,15 +996,15 @@ namespace Detour
     //
     PVOID CImage::RvaToVa(ULONG_PTR nRva)
     {
-        if (nRva == 0)
+        if (nRva == 0U)
         {
             return nullptr;
         }
 
-        for (DWORD n = 0; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
+        for (DWORD n{ 0U }; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
         {
-            const DWORD vaStart = m_SectionHeaders[n].VirtualAddress;
-            const DWORD vaEnd = vaStart + m_SectionHeaders[n].SizeOfRawData;
+            const DWORD vaStart{ m_SectionHeaders[n].VirtualAddress };
+            const DWORD vaEnd{ vaStart + m_SectionHeaders[n].SizeOfRawData };
 
             if ((nRva >= vaStart) && (nRva < vaEnd))
             {
@@ -1015,18 +1016,17 @@ namespace Detour
 
     DWORD CImage::RvaToFileOffset(DWORD nRva)
     {
-        DWORD n;
-        for (n = 0; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
+        for (DWORD n{ 0U }; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
         {
-            const DWORD vaStart = m_SectionHeaders[n].VirtualAddress;
-            const DWORD vaEnd = vaStart + m_SectionHeaders[n].SizeOfRawData;
+            const DWORD vaStart{ m_SectionHeaders[n].VirtualAddress };
+            const DWORD vaEnd{ vaStart + m_SectionHeaders[n].SizeOfRawData };
 
             if ((nRva >= vaStart) && (nRva < vaEnd))
             {
                 return m_SectionHeaders[n].PointerToRawData + nRva - m_SectionHeaders[n].VirtualAddress;
             }
         }
-        return 0;
+        return 0U;
     }
 
     //////////////////////////////////////////////////////////////////////////////
@@ -1044,7 +1044,7 @@ namespace Detour
 
     BOOL CImage::CopyFileData(HANDLE hFile, DWORD nOldPos, DWORD cbData)
     {
-        DWORD cbDone = 0;
+        DWORD cbDone{ 0U };
         return WriteFile(hFile, m_pMap + nOldPos, cbData, &cbDone);
     }
 
@@ -1057,18 +1057,18 @@ namespace Detour
 
         ZeroMemory(m_pbOutputBuffer, 4096);
 
-        for (DWORD cbLeft = cbData; cbLeft > 0;)
+        for (DWORD cbLeft{ cbData }; cbLeft > 0;)
         {
-            const DWORD cbStep = cbLeft > sizeof(m_pbOutputBuffer)
+            const DWORD cbStep(cbLeft > sizeof(m_pbOutputBuffer)
                                      ? sizeof(m_pbOutputBuffer)
-                                     : cbLeft;
-            DWORD cbDone = 0;
+                                     : cbLeft);
+            DWORD cbDone{ 0U };
 
             if (!WriteFile(hFile, m_pbOutputBuffer, cbStep, &cbDone))
             {
                 return FALSE;
             }
-            if (cbDone == 0)
+            if (cbDone == 0U)
             {
                 break;
             }
@@ -1080,7 +1080,7 @@ namespace Detour
 
     BOOL CImage::AlignFileData(HANDLE hFile)
     {
-        const DWORD nLastFileAddr = m_nNextFileAddr;
+        const DWORD nLastFileAddr{ m_nNextFileAddr };
 
         m_nNextFileAddr = FileAlign(m_nNextFileAddr);
         m_nNextVirtAddr = SectionAlign(m_nNextVirtAddr);
@@ -1089,7 +1089,7 @@ namespace Detour
         {
             if (m_nNextFileAddr > nLastFileAddr)
             {
-                if (SetFilePointer(hFile, nLastFileAddr, nullptr, FILE_BEGIN) == ~0u)
+                if (SetFilePointer(hFile, nLastFileAddr, nullptr, FILE_BEGIN) == ~0U)
                 {
                     return FALSE;
                 }
@@ -1101,9 +1101,9 @@ namespace Detour
 
     BOOL CImage::Read(HANDLE hFile)
     {
-        DWORD n;
-        PBYTE pbData = nullptr;
-        DWORD cbData = 0;
+        DWORD n{ 0U };
+        PBYTE pbData{ nullptr };
+        DWORD cbData{ 0U };
 
         if (hFile == INVALID_HANDLE_VALUE)
         {
@@ -1133,14 +1133,14 @@ namespace Detour
 
         ////////////////////////////////////////////////////// Process DOS Header.
         //
-        PIMAGE_DOS_HEADER pDosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(m_pMap);
+        PIMAGE_DOS_HEADER const pDosHeader{ reinterpret_cast<PIMAGE_DOS_HEADER>(m_pMap) };
         if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
         {
             SetLastError(ERROR_BAD_EXE_FORMAT);
             return FALSE;
         }
         m_nPeOffset = pDosHeader->e_lfanew;
-        m_nPrePE = 0;
+        m_nPrePE = 0U;
         m_cbPrePE = QuadAlign(pDosHeader->e_lfanew);
 
         if ((m_nPeOffset > m_nFileSize) ||
@@ -1161,7 +1161,7 @@ namespace Detour
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
             return FALSE;
         }
-        if (m_NtHeader.FileHeader.SizeOfOptionalHeader == 0)
+        if (m_NtHeader.FileHeader.SizeOfOptionalHeader == 0U)
         {
             SetLastError(ERROR_EXE_MARKED_INVALID);
             return FALSE;
@@ -1170,34 +1170,34 @@ namespace Detour
 
         ///////////////////////////////////////////////// Process Section Headers.
         //
-        if (m_NtHeader.FileHeader.NumberOfSections > ARRAYSIZE(m_SectionHeaders))
+        if (m_NtHeader.FileHeader.NumberOfSections > m_SectionHeaders.size())
         {
             SetLastError(ERROR_EXE_MARKED_INVALID);
             return FALSE;
         }
-        CopyMemory(&m_SectionHeaders,
+        CopyMemory(m_SectionHeaders.data(),
                    m_pMap + m_nSectionsOffset,
                    sizeof(m_SectionHeaders[0]) * m_NtHeader.FileHeader.NumberOfSections);
 
         /////////////////////////////////////////////////// Parse .detour Section.
         //
-        DWORD rvaOriginalImageDirectory = 0;
-        DWORD rvaDetourBeg = 0;
-        DWORD rvaDetourEnd = 0;
+        DWORD rvaOriginalImageDirectory{ 0U };
+        DWORD rvaDetourBeg{ 0U };
+        DWORD rvaDetourEnd{ 0U };
 
-        _Analysis_assume_(m_NtHeader.FileHeader.NumberOfSections <= ARRAYSIZE(m_SectionHeaders));
+        _Analysis_assume_(m_NtHeader.FileHeader.NumberOfSections <= m_SectionHeaders.size());
 
-        for (n = 0; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
+        for (n = 0U; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
         {
             if (std::strcmp(reinterpret_cast<PCHAR>(m_SectionHeaders[n].Name), ".detour") == 0)
             {
-                DETOUR_SECTION_HEADER dh;
+                DETOUR_SECTION_HEADER dh{};
                 CopyMemory(&dh,
                            m_pMap + m_SectionHeaders[n].PointerToRawData,
                            sizeof(dh));
 
                 rvaOriginalImageDirectory = dh.nOriginalImportVirtualAddress;
-                if (dh.cbPrePE != 0)
+                if (dh.cbPrePE != 0U)
                 {
                     m_nPrePE = m_SectionHeaders[n].PointerToRawData + sizeof(dh);
                     m_cbPrePE = dh.cbPrePE;
@@ -1209,11 +1209,11 @@ namespace Detour
 
         //////////////////////////////////////////////////////// Get Import Table.
         //
-        const DWORD rvaImageDirectory = m_NtHeader.OptionalHeader
+        const DWORD rvaImageDirectory{ m_NtHeader.OptionalHeader
                                             .DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT]
-                                            .VirtualAddress;
-        PIMAGE_IMPORT_DESCRIPTOR iidp = static_cast<PIMAGE_IMPORT_DESCRIPTOR>(RvaToVa(rvaImageDirectory));
-        PIMAGE_IMPORT_DESCRIPTOR oidp = static_cast<PIMAGE_IMPORT_DESCRIPTOR>(RvaToVa(rvaOriginalImageDirectory));
+                                            .VirtualAddress };
+        PIMAGE_IMPORT_DESCRIPTOR iidp{ static_cast<PIMAGE_IMPORT_DESCRIPTOR>(RvaToVa(rvaImageDirectory)) };
+        PIMAGE_IMPORT_DESCRIPTOR oidp{ static_cast<PIMAGE_IMPORT_DESCRIPTOR>(RvaToVa(rvaOriginalImageDirectory)) };
 
         if (oidp == nullptr)
         {
@@ -1225,25 +1225,25 @@ namespace Detour
             return FALSE;
         }
 
-        DWORD nFiles = 0;
-        for (; (iidp[nFiles].OriginalFirstThunk != 0) || (iidp[nFiles].FirstThunk != 0); ++nFiles)
+        DWORD nFiles{ 0U };
+        for (; (iidp[nFiles].OriginalFirstThunk != 0U) || (iidp[nFiles].FirstThunk != 0U); ++nFiles)
         {
         }
 
-        CImageImportFile** ppLastFile = &m_pImportFiles;
+        CImageImportFile** ppLastFile{ &m_pImportFiles };
         m_pImportFiles = nullptr;
 
-        for (n = 0; n < nFiles; ++n, ++iidp)
+        for (n = 0U; n < nFiles; ++n, ++iidp)
         {
-            ULONG_PTR rvaName = iidp->Name;
-            PCHAR pszName = static_cast<PCHAR>(RvaToVa(rvaName));
+            ULONG_PTR rvaName{ iidp->Name };
+            PCHAR pszName{ static_cast<PCHAR>(RvaToVa(rvaName)) };
             if (pszName == nullptr)
             {
                 SetLastError(ERROR_EXE_MARKED_INVALID);
                 goto fail;
             }
 
-            CImageImportFile* pImportFile = new NOTHROW CImageImportFile;
+            CImageImportFile* pImportFile{ new NOTHROW CImageImportFile };
             if (pImportFile == nullptr)
             {
                 SetLastError(ERROR_OUTOFMEMORY);
@@ -1264,7 +1264,7 @@ namespace Detour
             pImportFile->m_rvaFirstThunk = iidp->FirstThunk;
             pImportFile->m_nForwarderChain = iidp->ForwarderChain;
             pImportFile->m_pImportNames = nullptr;
-            pImportFile->m_nImportNames = 0;
+            pImportFile->m_nImportNames = 0U;
             pImportFile->m_fByway = FALSE;
 
             if ((static_cast<ULONG>(iidp->FirstThunk) >= rvaDetourBeg) &&
@@ -1289,20 +1289,20 @@ namespace Detour
                 goto fail;
             }
 
-            DWORD rvaThunk = iidp->OriginalFirstThunk;
+            DWORD rvaThunk{ iidp->OriginalFirstThunk };
             if (!rvaThunk)
             {
                 rvaThunk = iidp->FirstThunk;
             }
-            PIMAGE_THUNK_DATA pAddrThunk = static_cast<PIMAGE_THUNK_DATA>(RvaToVa(rvaThunk));
+            PIMAGE_THUNK_DATA const pAddrThunk{ static_cast<PIMAGE_THUNK_DATA>(RvaToVa(rvaThunk)) };
             rvaThunk = oidp->OriginalFirstThunk;
             if (!rvaThunk)
             {
                 rvaThunk = oidp->FirstThunk;
             }
-            PIMAGE_THUNK_DATA pLookThunk = static_cast<PIMAGE_THUNK_DATA>(RvaToVa(rvaThunk));
+            PIMAGE_THUNK_DATA const pLookThunk{ static_cast<PIMAGE_THUNK_DATA>(RvaToVa(rvaThunk)) };
 
-            DWORD nNames = 0;
+            DWORD nNames{ 0U };
             if (pAddrThunk)
             {
                 for (; pAddrThunk[nNames].u1.Ordinal; ++nNames)
@@ -1310,7 +1310,7 @@ namespace Detour
                 }
             }
 
-            if (pAddrThunk && nNames)
+            if ((pAddrThunk != nullptr) && (nNames != 0U))
             {
                 pImportFile->m_nImportNames = nNames;
                 pImportFile->m_pImportNames = new NOTHROW CImageImportName[nNames];
@@ -1320,13 +1320,13 @@ namespace Detour
                     goto fail;
                 }
 
-                CImageImportName* pImportName = &pImportFile->m_pImportNames[0];
+                CImageImportName* pImportName{ &pImportFile->m_pImportNames[0] };
 
-                for (DWORD f = 0; f < nNames; ++f, ++pImportName)
+                for (DWORD f{ 0U }; f < nNames; ++f, ++pImportName)
                 {
-                    pImportName->m_nOrig = 0;
-                    pImportName->m_nOrdinal = 0;
-                    pImportName->m_nHint = 0;
+                    pImportName->m_nOrig = 0U;
+                    pImportName->m_nOrdinal = 0U;
+                    pImportName->m_nHint = 0U;
                     pImportName->m_pszName = nullptr;
                     pImportName->m_pszOrig = nullptr;
 
@@ -1338,7 +1338,7 @@ namespace Detour
                     }
                     else
                     {
-                        PIMAGE_IMPORT_BY_NAME pName = static_cast<PIMAGE_IMPORT_BY_NAME>(RvaToVa(rvaName));
+                        PIMAGE_IMPORT_BY_NAME pName{ static_cast<PIMAGE_IMPORT_BY_NAME>(RvaToVa(rvaName)) };
                         if (pName)
                         {
                             pImportName->m_nHint = pName->Hint;
@@ -1375,8 +1375,8 @@ namespace Detour
 
         ////////////////////////////////////////////////////////// Parse Sections.
         //
-        m_nExtraOffset = 0;
-        for (n = 0; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
+        m_nExtraOffset = 0U;
+        for (n = 0U; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
         {
             m_nExtraOffset = Max(m_SectionHeaders[n].PointerToRawData +
                                      m_SectionHeaders[n].SizeOfRawData,
@@ -1384,12 +1384,12 @@ namespace Detour
 
             if (std::strcmp(reinterpret_cast<PCHAR>(m_SectionHeaders[n].Name), ".detour") == 0)
             {
-                DETOUR_SECTION_HEADER dh;
+                DETOUR_SECTION_HEADER dh{};
                 CopyMemory(&dh,
                            m_pMap + m_SectionHeaders[n].PointerToRawData,
                            sizeof(dh));
 
-                if (dh.nDataOffset == 0)
+                if (dh.nDataOffset == 0U)
                 {
                     dh.nDataOffset = dh.cbHeaderSize;
                 }
@@ -1426,7 +1426,7 @@ namespace Detour
                     .DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT]
                     .Size = dh.nOriginalIatSize;
 
-                m_NtHeader.OptionalHeader.CheckSum = 0;
+                m_NtHeader.OptionalHeader.CheckSum = 0U;
                 m_NtHeader.OptionalHeader.SizeOfImage = dh.nOriginalSizeOfImage;
 
                 m_fHadDetourSection = TRUE;
@@ -1444,13 +1444,13 @@ namespace Detour
         return FALSE;
     }
 
-    static inline BOOL strneq(_In_ LPCSTR pszOne, _In_ LPCSTR pszTwo)
+    [[nodiscard]] static inline BOOL strneq(_In_ LPCSTR const pszOne, _In_ LPCSTR const pszTwo) noexcept
     {
         if (pszOne == pszTwo)
         {
             return FALSE;
         }
-        if (!pszOne || !pszTwo)
+        if ((pszOne == nullptr) || (pszTwo == nullptr))
         {
             return TRUE;
         }
@@ -1459,17 +1459,17 @@ namespace Detour
 
     BOOL CImage::CheckImportsNeeded(DWORD* pnTables, DWORD* pnThunks, DWORD* pnChars)
     {
-        DWORD nTables = 0;
-        DWORD nThunks = 0;
-        DWORD nChars = 0;
-        BOOL fNeedDetourSection = FALSE;
+        DWORD nTables{ 0U };
+        DWORD nThunks{ 0U };
+        DWORD nChars{ 0U };
+        BOOL fNeedDetourSection{ FALSE };
 
-        for (CImageImportFile* pImportFile = m_pImportFiles;
+        for (CImageImportFile* pImportFile{ m_pImportFiles };
              pImportFile != nullptr; pImportFile = pImportFile->m_pNextFile)
         {
 
             nChars += static_cast<int>(std::strlen(pImportFile->m_pszName)) + 1;
-            nChars += nChars & 1;
+            nChars += nChars & 1U;
 
             if (pImportFile->m_fByway)
             {
@@ -1478,17 +1478,17 @@ namespace Detour
             }
             else
             {
-                if (!fNeedDetourSection &&
+                if ((!fNeedDetourSection) &&
                     strneq(pImportFile->m_pszName, pImportFile->m_pszOrig))
                 {
 
                     fNeedDetourSection = TRUE;
                 }
-                for (DWORD n = 0; n < pImportFile->m_nImportNames; ++n)
+                for (DWORD n{ 0U }; n < pImportFile->m_nImportNames; ++n)
                 {
-                    CImageImportName* pImportName = &pImportFile->m_pImportNames[n];
+                    CImageImportName* pImportName{ &pImportFile->m_pImportNames[n] };
 
-                    if (!fNeedDetourSection &&
+                    if ((!fNeedDetourSection) &&
                         strneq(pImportName->m_pszName, pImportName->m_pszOrig))
                     {
 
@@ -1499,7 +1499,7 @@ namespace Detour
                     {
                         nChars += sizeof(WORD); // Hint
                         nChars += static_cast<int>(std::strlen(pImportName->m_pszName)) + 1;
-                        nChars += nChars & 1;
+                        nChars += nChars & 1U;
                     }
                     ++nThunks;
                 }
@@ -1520,7 +1520,7 @@ namespace Detour
     //
     CImageImportFile* CImage::NewByway(_In_ LPCSTR pszName)
     {
-        CImageImportFile* pImportFile = new NOTHROW CImageImportFile;
+        CImageImportFile* pImportFile{ new NOTHROW CImageImportFile };
         if (pImportFile == nullptr)
         {
             SetLastError(ERROR_OUTOFMEMORY);
@@ -1536,11 +1536,11 @@ namespace Detour
             goto fail;
         }
 
-        pImportFile->m_rvaOriginalFirstThunk = 0;
-        pImportFile->m_rvaFirstThunk = 0;
+        pImportFile->m_rvaOriginalFirstThunk = 0U;
+        pImportFile->m_rvaFirstThunk = 0U;
         pImportFile->m_nForwarderChain = static_cast<UINT>(0);
         pImportFile->m_pImportNames = nullptr;
-        pImportFile->m_nImportNames = 0;
+        pImportFile->m_nImportNames = 0U;
 
         ++m_nImportFiles;
         return pImportFile;
@@ -1560,8 +1560,8 @@ namespace Detour
                              PF_DETOUR_BINARY_SYMBOL_CALLBACK pfSymbolCallback,
                              PF_DETOUR_BINARY_COMMIT_CALLBACK pfCommitCallback)
     {
-        CImageImportFile* pImportFile = nullptr;
-        CImageImportFile** ppLastFile = &m_pImportFiles;
+        CImageImportFile* pImportFile{ nullptr };
+        CImageImportFile** ppLastFile{ &m_pImportFiles };
 
         SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
 
@@ -1570,7 +1570,7 @@ namespace Detour
 
             if (pfBywayCallback != nullptr)
             {
-                LPCSTR pszFile = nullptr;
+                LPCSTR pszFile{ nullptr };
                 if (!(*pfBywayCallback)(pContext, nullptr, &pszFile))
                 {
                     goto fail;
@@ -1579,7 +1579,7 @@ namespace Detour
                 if (pszFile != nullptr)
                 {
                     // Insert a new Byway.
-                    CImageImportFile* pByway = NewByway(pszFile);
+                    CImageImportFile* pByway{ NewByway(pszFile) };
                     if (pByway == nullptr)
                     {
                         return FALSE;
@@ -1596,7 +1596,7 @@ namespace Detour
             {
                 if (pfBywayCallback != nullptr)
                 {
-                    LPCSTR pszFile = nullptr;
+                    LPCSTR pszFile{ nullptr };
 
                     if (!(*pfBywayCallback)(pContext, pImportFile->m_pszName, &pszFile))
                     {
@@ -1608,7 +1608,7 @@ namespace Detour
                         // Replace? Byway
                         if (pszFile != pImportFile->m_pszName)
                         {
-                            LPCSTR pszLast = pImportFile->m_pszName;
+                            LPCSTR const pszLast{ pImportFile->m_pszName };
                             pImportFile->m_pszName = DuplicateString(pszFile);
                             ReleaseString(pszLast);
 
@@ -1632,7 +1632,7 @@ namespace Detour
             {
                 if (pfFileCallback != nullptr)
                 {
-                    LPCSTR pszFile = nullptr;
+                    LPCSTR pszFile{ nullptr };
 
                     if (!(*pfFileCallback)(pContext,
                                            pImportFile->m_pszOrig,
@@ -1646,7 +1646,7 @@ namespace Detour
                     {
                         if (pszFile != pImportFile->m_pszName)
                         {
-                            LPCSTR pszLast = pImportFile->m_pszName;
+                            LPCSTR const pszLast{ pImportFile->m_pszName };
                             pImportFile->m_pszName = DuplicateString(pszFile);
                             ReleaseString(pszLast);
 
@@ -1660,12 +1660,12 @@ namespace Detour
 
                 if (pfSymbolCallback != nullptr)
                 {
-                    for (DWORD n = 0; n < pImportFile->m_nImportNames; ++n)
+                    for (DWORD n{ 0U }; n < pImportFile->m_nImportNames; ++n)
                     {
-                        CImageImportName* pImportName = &pImportFile->m_pImportNames[n];
+                        CImageImportName* pImportName{ &pImportFile->m_pImportNames[n] };
 
-                        LPCSTR pszName = nullptr;
-                        ULONG nOrdinal = 0;
+                        LPCSTR pszName{ nullptr };
+                        ULONG nOrdinal{ 0U };
                         if (!(*pfSymbolCallback)(pContext,
                                                  pImportName->m_nOrig,
                                                  pImportName->m_nOrdinal,
@@ -1681,9 +1681,9 @@ namespace Detour
                         {
                             if (pszName != pImportName->m_pszName)
                             {
-                                pImportName->m_nOrdinal = 0;
+                                pImportName->m_nOrdinal = 0U;
 
-                                LPCSTR pszLast = pImportName->m_pszName;
+                                LPCSTR const pszLast{ pImportName->m_pszName };
                                 pImportName->m_pszName = DuplicateString(pszName);
                                 ReleaseString(pszLast);
 
@@ -1693,7 +1693,7 @@ namespace Detour
                                 }
                             }
                         }
-                        else if (nOrdinal != 0)
+                        else if (nOrdinal != 0U)
                         {
                             pImportName->m_nOrdinal = nOrdinal;
 
@@ -1715,7 +1715,7 @@ namespace Detour
         {
             if (pfBywayCallback != nullptr)
             {
-                LPCSTR pszFile = nullptr;
+                LPCSTR pszFile{ nullptr };
                 if (!(*pfBywayCallback)(pContext, nullptr, &pszFile))
                 {
                     goto fail;
@@ -1723,7 +1723,7 @@ namespace Detour
                 if (pszFile != nullptr)
                 {
                     // Insert a new Byway.
-                    CImageImportFile* pByway = NewByway(pszFile);
+                    CImageImportFile* pByway{ NewByway(pszFile) };
                     if (pByway == nullptr)
                     {
                         return FALSE;
@@ -1755,7 +1755,7 @@ namespace Detour
 
     BOOL CImage::Write(HANDLE hFile)
     {
-        DWORD cbDone;
+        DWORD cbDone{};
 
         if (hFile == INVALID_HANDLE_VALUE)
         {
@@ -1763,17 +1763,17 @@ namespace Detour
             return FALSE;
         }
 
-        m_nNextFileAddr = 0;
-        m_nNextVirtAddr = 0;
+        m_nNextFileAddr = 0U;
+        m_nNextVirtAddr = 0U;
 
-        DWORD nTables = 0;
-        DWORD nThunks = 0;
-        DWORD nChars = 0;
-        const BOOL fNeedDetourSection = CheckImportsNeeded(&nTables, &nThunks, &nChars);
+        DWORD nTables{ 0U };
+        DWORD nThunks{ 0U };
+        DWORD nChars{ 0U };
+        const BOOL fNeedDetourSection{ CheckImportsNeeded(&nTables, &nThunks, &nChars) };
 
         //////////////////////////////////////////////////////////// Copy Headers.
         //
-        if (SetFilePointer(hFile, 0, nullptr, FILE_BEGIN) == ~0u)
+        if (SetFilePointer(hFile, 0, nullptr, FILE_BEGIN) == ~0U)
         {
             return FALSE;
         }
@@ -1782,14 +1782,14 @@ namespace Detour
             return FALSE;
         }
 
-        if (fNeedDetourSection || !m_pImageData->IsEmpty())
+        if ((fNeedDetourSection) || (!m_pImageData->IsEmpty()))
         {
             // Replace the file's DOS header with our own.
             m_nPeOffset = sizeof(m_DosHeader) + sizeof(s_rbDosCode);
             m_nSectionsOffset = m_nPeOffset + sizeof(m_NtHeader.Signature) + sizeof(m_NtHeader.FileHeader) + m_NtHeader.FileHeader.SizeOfOptionalHeader;
             m_DosHeader.e_lfanew = m_nPeOffset;
 
-            if (SetFilePointer(hFile, 0, nullptr, FILE_BEGIN) == ~0u)
+            if (SetFilePointer(hFile, 0, nullptr, FILE_BEGIN) == ~0U)
             {
                 return FALSE;
             }
@@ -1797,7 +1797,7 @@ namespace Detour
             {
                 return FALSE;
             }
-            if (!WriteFile(hFile, &s_rbDosCode, sizeof(s_rbDosCode), &cbDone))
+            if (!WriteFile(hFile, s_rbDosCode.data(), sizeof(s_rbDosCode), &cbDone))
             {
                 return FALSE;
             }
@@ -1805,14 +1805,14 @@ namespace Detour
         else
         {
             // Restore the file's original DOS header.
-            if (m_nPrePE != 0)
+            if (m_nPrePE != 0U)
             {
                 m_nPeOffset = m_cbPrePE;
                 m_nSectionsOffset = m_nPeOffset + sizeof(m_NtHeader.Signature) + sizeof(m_NtHeader.FileHeader) + m_NtHeader.FileHeader.SizeOfOptionalHeader;
                 m_DosHeader.e_lfanew = m_nPeOffset;
 
 
-                if (SetFilePointer(hFile, 0, nullptr, FILE_BEGIN) == ~0u)
+                if (SetFilePointer(hFile, 0, nullptr, FILE_BEGIN) == ~0U)
                 {
                     return FALSE;
                 }
@@ -1824,7 +1824,7 @@ namespace Detour
         }
 
         m_nNextFileAddr = m_NtHeader.OptionalHeader.SizeOfHeaders;
-        m_nNextVirtAddr = 0;
+        m_nNextVirtAddr = 0U;
         if (!AlignFileData(hFile))
         {
             return FALSE;
@@ -1832,14 +1832,14 @@ namespace Detour
 
         /////////////////////////////////////////////////////////// Copy Sections.
         //
-        DWORD n = 0;
+        DWORD n{ 0U };
         for (; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
         {
             if (m_SectionHeaders[n].SizeOfRawData)
             {
                 if (SetFilePointer(hFile,
                                    m_SectionHeaders[n].PointerToRawData,
-                                   nullptr, FILE_BEGIN) == ~0u)
+                                   nullptr, FILE_BEGIN) == ~0U)
                 {
                     return FALSE;
                 }
@@ -1869,10 +1869,10 @@ namespace Detour
             }
         }
 
-        if (fNeedDetourSection || !m_pImageData->IsEmpty())
+        if ((fNeedDetourSection) || (!m_pImageData->IsEmpty()))
         {
 
-            if (m_NtHeader.FileHeader.NumberOfSections >= ARRAYSIZE(m_SectionHeaders))
+            if (m_NtHeader.FileHeader.NumberOfSections >= m_SectionHeaders.size())
             {
                 SetLastError(ERROR_EXE_MARKED_INVALID);
                 return FALSE;
@@ -1880,8 +1880,8 @@ namespace Detour
 
             ////////////////////////////////////////////// Insert .detour Section.
             //
-            const DWORD nSection = m_NtHeader.FileHeader.NumberOfSections++;
-            DETOUR_SECTION_HEADER dh;
+            const DWORD nSection{ m_NtHeader.FileHeader.NumberOfSections++ };
+            DETOUR_SECTION_HEADER dh{};
 
             ZeroMemory(&dh, sizeof(dh));
             ZeroMemory(&m_SectionHeaders[nSection], sizeof(m_SectionHeaders[nSection]));
@@ -1912,25 +1912,25 @@ namespace Detour
 
             dh.nOriginalSizeOfImage = m_NtHeader.OptionalHeader.SizeOfImage;
 
-            const DWORD clrAddr = m_NtHeader.OptionalHeader
+            const DWORD clrAddr{ m_NtHeader.OptionalHeader
                                       .DataDirectory[IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR]
-                                      .VirtualAddress;
-            const DWORD clrSize = m_NtHeader.OptionalHeader
+                                      .VirtualAddress };
+            const DWORD clrSize{ m_NtHeader.OptionalHeader
                                       .DataDirectory[IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR]
-                                      .Size;
-            if (clrAddr && clrSize)
+                                      .Size };
+            if ((clrAddr != 0U) && (clrSize != 0U))
             {
-                PDETOUR_CLR_HEADER pHdr = static_cast<PDETOUR_CLR_HEADER>(RvaToVa(clrAddr));
+                PDETOUR_CLR_HEADER const pHdr{ static_cast<PDETOUR_CLR_HEADER>(RvaToVa(clrAddr)) };
                 if (pHdr != nullptr)
                 {
-                    DETOUR_CLR_HEADER hdr;
+                    DETOUR_CLR_HEADER hdr{};
                     hdr = *pHdr;
 
                     dh.nOriginalClrFlags = hdr.Flags;
                 }
             }
 
-            const HRESULT hrRet = StringCchCopyA(reinterpret_cast<PCHAR>(m_SectionHeaders[nSection].Name), IMAGE_SIZEOF_SHORT_NAME, ".detour");
+            const HRESULT hrRet{ StringCchCopyA(reinterpret_cast<PCHAR>(m_SectionHeaders[nSection].Name), IMAGE_SIZEOF_SHORT_NAME, ".detour") };
             if (FAILED(hrRet))
             {
                 return FALSE;
@@ -1939,7 +1939,7 @@ namespace Detour
             m_SectionHeaders[nSection].Characteristics = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
 
             m_nOutputVirtAddr = m_nNextVirtAddr;
-            m_nOutputVirtSize = 0;
+            m_nOutputVirtSize = 0U;
             m_nOutputFileAddr = m_nNextFileAddr;
 
             dh.nDataOffset = 0; // pbData
@@ -1949,23 +1949,23 @@ namespace Detour
             //////////////////////////////////////////////////////////////////////////
             //
 
-            DWORD rvaImportTable = 0;
-            DWORD rvaLookupTable = 0;
-            DWORD rvaBoundTable = 0;
-            DWORD rvaNameTable = 0;
-            const DWORD nImportTableSize = nTables * sizeof(IMAGE_IMPORT_DESCRIPTOR);
+            DWORD rvaImportTable{ 0U };
+            DWORD rvaLookupTable{ 0U };
+            DWORD rvaBoundTable{ 0U };
+            DWORD rvaNameTable{ 0U };
+            const DWORD nImportTableSize(nTables * sizeof(IMAGE_IMPORT_DESCRIPTOR));
 
             if (!SizeOutputBuffer(QuadAlign(sizeof(dh)) + m_cbPrePE + QuadAlign(m_pImageData->m_cbData) + QuadAlign(sizeof(IMAGE_THUNK_DATA) * nThunks) + QuadAlign(sizeof(IMAGE_THUNK_DATA) * nThunks) + QuadAlign(nChars) + QuadAlign(nImportTableSize)))
             {
                 return FALSE;
             }
 
-            DWORD vaHead = 0;
-            PBYTE pbHead = nullptr;
-            DWORD vaPrePE = 0;
-            PBYTE pbPrePE = nullptr;
-            DWORD vaData = 0;
-            PBYTE pbData = nullptr;
+            DWORD vaHead{ 0U };
+            PBYTE pbHead{ nullptr };
+            DWORD vaPrePE{ 0U };
+            PBYTE pbPrePE{ nullptr };
+            DWORD vaData{ 0U };
+            PBYTE pbData{ nullptr };
 
             if ((pbHead = AllocateOutput(sizeof(dh), &vaHead)) == nullptr)
             {
@@ -1992,7 +1992,7 @@ namespace Detour
             CopyMemory(pbPrePE, m_pMap + m_nPrePE, m_cbPrePE);
             CopyMemory(pbData, m_pImageData->m_pbData, m_pImageData->m_cbData);
 
-            PIMAGE_IMPORT_DESCRIPTOR piidDst = reinterpret_cast<PIMAGE_IMPORT_DESCRIPTOR>(AllocateOutput(nImportTableSize, &rvaImportTable));
+            PIMAGE_IMPORT_DESCRIPTOR piidDst{ reinterpret_cast<PIMAGE_IMPORT_DESCRIPTOR>(AllocateOutput(nImportTableSize, &rvaImportTable)) };
             if (piidDst == nullptr)
             {
                 return FALSE;
@@ -2000,18 +2000,18 @@ namespace Detour
 
             //////////////////////////////////////////////// Step Through Imports.
             //
-            for (CImageImportFile* pImportFile = m_pImportFiles;
+            for (CImageImportFile* pImportFile{ m_pImportFiles };
                  pImportFile != nullptr; pImportFile = pImportFile->m_pNextFile)
             {
 
                 ZeroMemory(piidDst, sizeof(*piidDst));
                 nameTable.Allocate(pImportFile->m_pszName, reinterpret_cast<DWORD*>(&piidDst->Name));
-                piidDst->TimeDateStamp = 0;
+                piidDst->TimeDateStamp = 0U;
                 piidDst->ForwarderChain = pImportFile->m_nForwarderChain;
 
                 if (pImportFile->m_fByway)
                 {
-                    ULONG rvaIgnored;
+                    ULONG rvaIgnored{};
 
                     lookupTable.Allocate(IMAGE_ORDINAL_FLAG + 1,
                                          reinterpret_cast<DWORD*>(&piidDst->OriginalFirstThunk));
@@ -2023,18 +2023,18 @@ namespace Detour
                 }
                 else
                 {
-                    ULONG rvaIgnored;
+                    ULONG rvaIgnored{};
 
                     piidDst->FirstThunk = static_cast<ULONG>(pImportFile->m_rvaFirstThunk);
                     lookupTable.Current(reinterpret_cast<DWORD*>(&piidDst->OriginalFirstThunk));
 
-                    for (n = 0; n < pImportFile->m_nImportNames; ++n)
+                    for (n = 0U; n < pImportFile->m_nImportNames; ++n)
                     {
-                        CImageImportName* pImportName = &pImportFile->m_pImportNames[n];
+                        CImageImportName* pImportName{ &pImportFile->m_pImportNames[n] };
 
                         if (pImportName->m_pszName)
                         {
-                            ULONG nDstName = 0;
+                            ULONG nDstName{ 0U };
 
                             nameTable.Allocate(pImportName->m_pszName,
                                                pImportName->m_nHint,
@@ -2079,15 +2079,15 @@ namespace Detour
 
             m_NtHeader.OptionalHeader
                 .DataDirectory[IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT]
-                .VirtualAddress = 0;
+                .VirtualAddress = 0U;
             m_NtHeader.OptionalHeader
                 .DataDirectory[IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT]
-                .Size = 0;
+                .Size = 0U;
 
             //////////////////////////////////////////////////////////////////////////
             //
             if (SetFilePointer(hFile, m_SectionHeaders[nSection].PointerToRawData,
-                               nullptr, FILE_BEGIN) == ~0u)
+                               nullptr, FILE_BEGIN) == ~0U)
             {
                 return FALSE;
             }
@@ -2100,8 +2100,8 @@ namespace Detour
 
         ///////////////////////////////////////////////////// Adjust Extra Data.
         //
-        const LONG nExtraAdjust = m_nNextFileAddr - m_nExtraOffset;
-        for (n = 0; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
+        const LONG nExtraAdjust(m_nNextFileAddr - m_nExtraOffset);
+        for (n = 0U; n < m_NtHeader.FileHeader.NumberOfSections; ++n)
         {
             if (m_SectionHeaders[n].PointerToRawData > m_nExtraOffset)
             {
@@ -2121,35 +2121,35 @@ namespace Detour
             m_NtHeader.FileHeader.PointerToSymbolTable += nExtraAdjust;
         }
 
-        m_NtHeader.OptionalHeader.CheckSum = 0;
+        m_NtHeader.OptionalHeader.CheckSum = 0U;
         m_NtHeader.OptionalHeader.SizeOfImage = m_nNextVirtAddr;
 
         ////////////////////////////////////////////////// Adjust Debug Directory.
         //
-        const DWORD debugAddr = m_NtHeader.OptionalHeader
+        const DWORD debugAddr{ m_NtHeader.OptionalHeader
                                     .DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG]
-                                    .VirtualAddress;
-        const DWORD debugSize = m_NtHeader.OptionalHeader
+                                    .VirtualAddress };
+        const DWORD debugSize{ m_NtHeader.OptionalHeader
                                     .DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG]
-                                    .Size;
-        if (debugAddr && debugSize)
+                                    .Size };
+        if ((debugAddr != 0U) && (debugSize != 0U))
         {
-            const DWORD nFileOffset = RvaToFileOffset(debugAddr);
-            if (SetFilePointer(hFile, nFileOffset, nullptr, FILE_BEGIN) == ~0u)
+            const DWORD nFileOffset{ RvaToFileOffset(debugAddr) };
+            if (SetFilePointer(hFile, nFileOffset, nullptr, FILE_BEGIN) == ~0U)
             {
                 return FALSE;
             }
 
-            PIMAGE_DEBUG_DIRECTORY pDir = static_cast<PIMAGE_DEBUG_DIRECTORY>(RvaToVa(debugAddr));
+            PIMAGE_DEBUG_DIRECTORY const pDir{ static_cast<PIMAGE_DEBUG_DIRECTORY>(RvaToVa(debugAddr)) };
             if (pDir == nullptr)
             {
                 return FALSE;
             }
 
-            const DWORD nEntries = debugSize / sizeof(*pDir);
-            for (n = 0; n < nEntries; ++n)
+            const DWORD nEntries(debugSize / sizeof(*pDir));
+            for (n = 0U; n < nEntries; ++n)
             {
-                IMAGE_DEBUG_DIRECTORY dir = pDir[n];
+                IMAGE_DEBUG_DIRECTORY dir{ pDir[n] };
 
                 if (dir.PointerToRawData > m_nExtraOffset)
                 {
@@ -2164,29 +2164,29 @@ namespace Detour
 
         /////////////////////////////////////////////////////// Adjust CLR Header.
         //
-        const DWORD clrAddr = m_NtHeader.OptionalHeader
+        const DWORD clrAddr{ m_NtHeader.OptionalHeader
                                   .DataDirectory[IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR]
-                                  .VirtualAddress;
-        const DWORD clrSize = m_NtHeader.OptionalHeader
+                                  .VirtualAddress };
+        const DWORD clrSize{ m_NtHeader.OptionalHeader
                                   .DataDirectory[IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR]
-                                  .Size;
-        if (clrAddr && clrSize && fNeedDetourSection)
+                                  .Size };
+        if ((clrAddr != 0U) && (clrSize != 0U) && (fNeedDetourSection))
         {
-            const DWORD nFileOffset = RvaToFileOffset(clrAddr);
-            if (SetFilePointer(hFile, nFileOffset, nullptr, FILE_BEGIN) == ~0u)
+            const DWORD nFileOffset{ RvaToFileOffset(clrAddr) };
+            if (SetFilePointer(hFile, nFileOffset, nullptr, FILE_BEGIN) == ~0U)
             {
                 return FALSE;
             }
 
-            PDETOUR_CLR_HEADER pHdr = static_cast<PDETOUR_CLR_HEADER>(RvaToVa(clrAddr));
+            PDETOUR_CLR_HEADER const pHdr{ static_cast<PDETOUR_CLR_HEADER>(RvaToVa(clrAddr)) };
             if (pHdr == nullptr)
             {
                 return FALSE;
             }
 
-            DETOUR_CLR_HEADER hdr;
+            DETOUR_CLR_HEADER hdr{};
             hdr = *pHdr;
-            hdr.Flags &= 0xfffffffe; // Clear the IL_ONLY flag.
+            hdr.Flags &= 0xfffffffeU; // Clear the IL_ONLY flag.
 
             if (!WriteFile(hFile, &hdr, sizeof(hdr), &cbDone))
             {
@@ -2198,7 +2198,7 @@ namespace Detour
         //
         if (m_nFileSize > m_nExtraOffset)
         {
-            if (SetFilePointer(hFile, m_nNextFileAddr, nullptr, FILE_BEGIN) == ~0u)
+            if (SetFilePointer(hFile, m_nNextFileAddr, nullptr, FILE_BEGIN) == ~0U)
             {
                 return FALSE;
             }
@@ -2212,7 +2212,7 @@ namespace Detour
         //////////////////////////////////////////////////// Finalize Headers.
         //
 
-        if (SetFilePointer(hFile, m_nPeOffset, nullptr, FILE_BEGIN) == ~0u)
+        if (SetFilePointer(hFile, m_nPeOffset, nullptr, FILE_BEGIN) == ~0U)
         {
             return FALSE;
         }
@@ -2221,11 +2221,11 @@ namespace Detour
             return FALSE;
         }
 
-        if (SetFilePointer(hFile, m_nSectionsOffset, nullptr, FILE_BEGIN) == ~0u)
+        if (SetFilePointer(hFile, m_nSectionsOffset, nullptr, FILE_BEGIN) == ~0U)
         {
             return FALSE;
         }
-        if (!WriteFile(hFile, &m_SectionHeaders,
+        if (!WriteFile(hFile, m_SectionHeaders.data(),
                        sizeof(m_SectionHeaders[0]) * m_NtHeader.FileHeader.NumberOfSections,
                        &cbDone))
         {
@@ -2233,7 +2233,7 @@ namespace Detour
         }
 
         m_cbPostPE = SetFilePointer(hFile, 0, nullptr, FILE_CURRENT);
-        if (m_cbPostPE == ~0u)
+        if (m_cbPostPE == ~0U)
         {
             return FALSE;
         }
@@ -2248,8 +2248,8 @@ namespace Detour
 //
 PDETOUR_BINARY WINAPI DetourBinaryOpen(_In_ HANDLE hFile)
 {
-    Detour::CImage* pImage = new NOTHROW
-        Detour::CImage;
+    Detour::CImage* pImage{ new NOTHROW
+        Detour::CImage };
     if (pImage == nullptr)
     {
         SetLastError(ERROR_OUTOFMEMORY);
@@ -2268,7 +2268,7 @@ PDETOUR_BINARY WINAPI DetourBinaryOpen(_In_ HANDLE hFile)
 BOOL WINAPI DetourBinaryWrite(_In_ PDETOUR_BINARY pdi,
                               _In_ HANDLE hFile)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pdi);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pdi) };
     if (pImage == nullptr)
     {
         return FALSE;
@@ -2285,7 +2285,7 @@ _Writable_bytes_(*pcbData)
                                                        _Out_ DWORD* pcbData,
                                                        _Inout_ DWORD* pnIterator)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return FALSE;
@@ -2301,7 +2301,7 @@ _Writable_bytes_(*pcbData)
                                                  _In_ REFGUID rguid,
                                                  _Out_ DWORD* pcbData)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return FALSE;
@@ -2315,7 +2315,7 @@ PVOID WINAPI DetourBinarySetPayload(_In_ PDETOUR_BINARY pBinary,
                                     _In_reads_opt_(cbData) PVOID pvData,
                                     _In_ DWORD cbData)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return nullptr;
@@ -2327,7 +2327,7 @@ PVOID WINAPI DetourBinarySetPayload(_In_ PDETOUR_BINARY pBinary,
 BOOL WINAPI DetourBinaryDeletePayload(_In_ PDETOUR_BINARY pBinary,
                                       _In_ REFGUID rguid)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return FALSE;
@@ -2338,7 +2338,7 @@ BOOL WINAPI DetourBinaryDeletePayload(_In_ PDETOUR_BINARY pBinary,
 
 BOOL WINAPI DetourBinaryPurgePayloads(_In_ PDETOUR_BINARY pBinary)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return FALSE;
@@ -2349,41 +2349,31 @@ BOOL WINAPI DetourBinaryPurgePayloads(_In_ PDETOUR_BINARY pBinary)
 
 //////////////////////////////////////////////////////////////////////////////
 //
-static BOOL CALLBACK ResetBywayCallback(_In_opt_ PVOID pContext,
-                                        _In_opt_ LPCSTR pszFile,
+static BOOL CALLBACK ResetBywayCallback([[maybe_unused]] _In_opt_ PVOID pContext,
+                                        [[maybe_unused]] _In_opt_ LPCSTR pszFile,
                                         _Outptr_result_maybenull_ LPCSTR* ppszOutFile)
 {
-    UNREFERENCED_PARAMETER(pContext);
-    UNREFERENCED_PARAMETER(pszFile);
-
     *ppszOutFile = nullptr;
     return TRUE;
 }
 
-static BOOL CALLBACK ResetFileCallback(_In_opt_ PVOID pContext,
+static BOOL CALLBACK ResetFileCallback([[maybe_unused]] _In_opt_ PVOID pContext,
                                        _In_ LPCSTR pszOrigFile,
-                                       _In_ LPCSTR pszFile,
+                                       [[maybe_unused]] _In_ LPCSTR pszFile,
                                        _Outptr_result_maybenull_ LPCSTR* ppszOutFile)
 {
-    UNREFERENCED_PARAMETER(pContext);
-    UNREFERENCED_PARAMETER(pszFile);
-
     *ppszOutFile = pszOrigFile;
     return TRUE;
 }
 
-static BOOL CALLBACK ResetSymbolCallback(_In_opt_ PVOID pContext,
+static BOOL CALLBACK ResetSymbolCallback([[maybe_unused]] _In_opt_ PVOID pContext,
                                          _In_ ULONG nOrigOrdinal,
-                                         _In_ ULONG nOrdinal,
+                                         [[maybe_unused]] _In_ ULONG nOrdinal,
                                          _Out_ ULONG* pnOutOrdinal,
                                          _In_opt_ LPCSTR pszOrigSymbol,
-                                         _In_opt_ LPCSTR pszSymbol,
+                                         [[maybe_unused]] _In_opt_ LPCSTR pszSymbol,
                                          _Outptr_result_maybenull_ LPCSTR* ppszOutSymbol)
 {
-    UNREFERENCED_PARAMETER(pContext);
-    UNREFERENCED_PARAMETER(nOrdinal);
-    UNREFERENCED_PARAMETER(pszSymbol);
-
     *pnOutOrdinal = nOrigOrdinal;
     *ppszOutSymbol = pszOrigSymbol;
     return TRUE;
@@ -2391,7 +2381,7 @@ static BOOL CALLBACK ResetSymbolCallback(_In_opt_ PVOID pContext,
 
 BOOL WINAPI DetourBinaryResetImports(_In_ PDETOUR_BINARY pBinary)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return FALSE;
@@ -2413,7 +2403,7 @@ BOOL WINAPI DetourBinaryEditImports(_In_ PDETOUR_BINARY pBinary,
                                     _In_opt_ PF_DETOUR_BINARY_SYMBOL_CALLBACK pfSymbol,
                                     _In_opt_ PF_DETOUR_BINARY_COMMIT_CALLBACK pfCommit)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return FALSE;
@@ -2428,13 +2418,13 @@ BOOL WINAPI DetourBinaryEditImports(_In_ PDETOUR_BINARY pBinary,
 
 BOOL WINAPI DetourBinaryClose(_In_ PDETOUR_BINARY pBinary)
 {
-    Detour::CImage* pImage = Detour::CImage::IsValid(pBinary);
+    Detour::CImage* pImage{ Detour::CImage::IsValid(pBinary) };
     if (pImage == nullptr)
     {
         return FALSE;
     }
 
-    const BOOL bSuccess = pImage->Close();
+    const BOOL bSuccess{ pImage->Close() };
     delete pImage;
     pImage = nullptr;
 

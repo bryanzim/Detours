@@ -16,15 +16,15 @@
 #include <cstddef>
 
 // {85ECA590-6E6A-40FC-BA75-451D96A2A746}
-static constexpr GUID TEST_PAYLOAD_GUID = {
-    0x85eca590, 0x6e6a, 0x40fc, { 0xba, 0x75, 0x45, 0x1d, 0x96, 0xa2, 0xa7, 0x46 }
+static constexpr GUID TEST_PAYLOAD_GUID{
+    0x85eca590U, 0x6e6aU, 0x40fcU, { 0xbaU, 0x75U, 0x45U, 0x1dU, 0x96U, 0xa2U, 0xa7U, 0x46U }
 };
 
-static constexpr std::size_t TEST_PAYLOAD_SIZE = 32;
+static constexpr std::size_t TEST_PAYLOAD_SIZE{ 32U };
 
 struct CPrivateStuff
 {
-    DETOUR_SECTION_HEADER header;
-    DETOUR_SECTION_RECORD record;
-    CHAR szMessage[TEST_PAYLOAD_SIZE];
+    DETOUR_SECTION_HEADER header{};
+    DETOUR_SECTION_RECORD record{};
+    CHAR szMessage[TEST_PAYLOAD_SIZE]{};
 };

@@ -11,10 +11,11 @@
 #define DETOURS_INTERNAL
 #include "detours.h"
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 
-#if DETOURS_VERSION != 0x4c0c1 // 0xMAJORcMINORcPATCH
+#if DETOURS_VERSION != 0x4c0c1U // 0xMAJORcMINORcPATCH
 #error detours.h version mismatch
 #endif
 
@@ -25,24 +26,24 @@
 
 //////////////////////////////////////////////////////////////////////////////
 //
-const GUID DETOUR_EXE_HELPER_GUID = {
+const GUID DETOUR_EXE_HELPER_GUID{
     /* ea0251b9-5cde-41b5-98d0-2af4a26b0fee */
-    0xea0251b9,
-    0x5cde,
-    0x41b5,
-    { 0x98, 0xd0, 0x2a, 0xf4, 0xa2, 0x6b, 0x0f, 0xee }
+    0xea0251b9U,
+    0x5cdeU,
+    0x41b5U,
+    { 0x98U, 0xd0U, 0x2aU, 0xf4U, 0xa2U, 0x6bU, 0x0fU, 0xeeU }
 };
 
 //////////////////////////////////////////////////////////////////////////////
 //
 // Enumerate through modules in the target process.
 //
-static PVOID LoadNtHeaderFromProcess(_In_ HANDLE hProcess,
+[[nodiscard]] static PVOID LoadNtHeaderFromProcess(_In_ HANDLE hProcess,
                                      _In_ HMODULE hModule,
                                      _Out_ PIMAGE_NT_HEADERS32 pNtHeader)
 {
     ZeroMemory(pNtHeader, sizeof(*pNtHeader));
-    PBYTE pbModule = reinterpret_cast<PBYTE>(hModule);
+    PBYTE const pbModule{ reinterpret_cast<PBYTE>(hModule) };
 
     if (pbModule == nullptr)
     {
@@ -50,15 +51,15 @@ static PVOID LoadNtHeaderFromProcess(_In_ HANDLE hProcess,
         return nullptr;
     }
 
-    MEMORY_BASIC_INFORMATION mbi;
+    MEMORY_BASIC_INFORMATION mbi{};
     ZeroMemory(&mbi, sizeof(mbi));
 
-    if (VirtualQueryEx(hProcess, hModule, &mbi, sizeof(mbi)) == 0)
+    if (VirtualQueryEx(hProcess, hModule, &mbi, sizeof(mbi)) == 0U)
     {
         return nullptr;
     }
 
-    IMAGE_DOS_HEADER idh;
+    IMAGE_DOS_HEADER idh{};
     if (!ReadProcessMemory(hProcess, pbModule, &idh, sizeof(idh), nullptr))
     {
         DETOUR_TRACE(("ReadProcessMemory(idh@%p..%p) failed: %lu\n",
@@ -95,7 +96,7 @@ static PVOID LoadNtHeaderFromProcess(_In_ HANDLE hProcess,
     return pbModule + idh.e_lfanew;
 }
 
-static HMODULE EnumerateModulesInProcess(_In_ HANDLE hProcess,
+[[nodiscard]] static HMODULE EnumerateModulesInProcess(_In_ HANDLE hProcess,
                                          _In_opt_ HMODULE hModuleLast,
                                          _Out_ PIMAGE_NT_HEADERS32 pNtHeader,
                                          _Out_opt_ PVOID* pRemoteNtHeader)
@@ -106,9 +107,9 @@ static HMODULE EnumerateModulesInProcess(_In_ HANDLE hProcess,
         *pRemoteNtHeader = nullptr;
     }
 
-    PBYTE pbLast = reinterpret_cast<PBYTE>(hModuleLast) + MM_ALLOCATION_GRANULARITY;
+    PBYTE pbLast{ reinterpret_cast<PBYTE>(hModuleLast) + MM_ALLOCATION_GRANULARITY };
 
-    MEMORY_BASIC_INFORMATION mbi;
+    MEMORY_BASIC_INFORMATION mbi{};
     ZeroMemory(&mbi, sizeof(mbi));
 
     // Find the next memory region that contains a mapped PE image.
@@ -116,7 +117,7 @@ static HMODULE EnumerateModulesInProcess(_In_ HANDLE hProcess,
 
     for (;; pbLast = static_cast<PBYTE>(mbi.BaseAddress) + mbi.RegionSize)
     {
-        if (VirtualQueryEx(hProcess, reinterpret_cast<PVOID>(pbLast), &mbi, sizeof(mbi)) == 0)
+        if (VirtualQueryEx(hProcess, reinterpret_cast<PVOID>(pbLast), &mbi, sizeof(mbi)) == 0U)
         {
             break;
         }
@@ -124,7 +125,7 @@ static HMODULE EnumerateModulesInProcess(_In_ HANDLE hProcess,
         // Usermode address space has such an unaligned region size always at the
         // end and only at the end.
         //
-        if ((mbi.RegionSize & 0xfff) == 0xfff)
+        if ((mbi.RegionSize & 0xfffU) == 0xfffU)
         {
             break;
         }
@@ -136,13 +137,13 @@ static HMODULE EnumerateModulesInProcess(_In_ HANDLE hProcess,
         // Skip uncommitted regions and guard pages.
         //
         if ((mbi.State != MEM_COMMIT) ||
-            ((mbi.Protect & 0xff) == PAGE_NOACCESS) ||
+            ((mbi.Protect & 0xffU) == PAGE_NOACCESS) ||
             (mbi.Protect & PAGE_GUARD))
         {
             continue;
         }
 
-        PVOID remoteHeader = LoadNtHeaderFromProcess(hProcess, reinterpret_cast<HMODULE>(pbLast), pNtHeader);
+        PVOID const remoteHeader{ LoadNtHeaderFromProcess(hProcess, reinterpret_cast<HMODULE>(pbLast), pNtHeader) };
         if (remoteHeader)
         {
             if (pRemoteNtHeader)
@@ -161,21 +162,21 @@ static HMODULE EnumerateModulesInProcess(_In_ HANDLE hProcess,
 // Find payloads in target process.
 //
 
-static PVOID FindDetourSectionInRemoteModule(_In_ HANDLE hProcess,
+[[nodiscard]] static PVOID FindDetourSectionInRemoteModule(_In_ HANDLE hProcess,
                                              _In_ HMODULE hModule,
                                              const _In_ IMAGE_NT_HEADERS32* pNtHeader,
                                              _In_ PVOID pRemoteNtHeader)
 {
-    if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0)
+    if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0U)
     {
         SetLastError(ERROR_EXE_MARKED_INVALID);
         return nullptr;
     }
 
-    PIMAGE_SECTION_HEADER pRemoteSectionHeaders = reinterpret_cast<PIMAGE_SECTION_HEADER>(static_cast<PBYTE>(pRemoteNtHeader) + sizeof(pNtHeader->Signature) + sizeof(pNtHeader->FileHeader) + pNtHeader->FileHeader.SizeOfOptionalHeader);
+    PIMAGE_SECTION_HEADER const pRemoteSectionHeaders{ reinterpret_cast<PIMAGE_SECTION_HEADER>(static_cast<PBYTE>(pRemoteNtHeader) + sizeof(pNtHeader->Signature) + sizeof(pNtHeader->FileHeader) + pNtHeader->FileHeader.SizeOfOptionalHeader) };
 
-    IMAGE_SECTION_HEADER header;
-    for (DWORD n = 0; n < pNtHeader->FileHeader.NumberOfSections; ++n)
+    IMAGE_SECTION_HEADER header{};
+    for (DWORD n{ 0U }; n < pNtHeader->FileHeader.NumberOfSections; ++n)
     {
         if (!ReadProcessMemory(hProcess, pRemoteSectionHeaders + n, &header, sizeof(header), nullptr))
         {
@@ -189,8 +190,8 @@ static PVOID FindDetourSectionInRemoteModule(_In_ HANDLE hProcess,
 
         if (std::strcmp(reinterpret_cast<PCHAR>(header.Name), ".detour") == 0)
         {
-            if ((header.VirtualAddress == 0) ||
-                (header.SizeOfRawData == 0))
+            if ((header.VirtualAddress == 0U) ||
+                (header.SizeOfRawData == 0U))
             {
 
                 break;
@@ -205,19 +206,19 @@ static PVOID FindDetourSectionInRemoteModule(_In_ HANDLE hProcess,
     return nullptr;
 }
 
-static PVOID FindPayloadInRemoteDetourSection(_In_ HANDLE hProcess,
+[[nodiscard]] static PVOID FindPayloadInRemoteDetourSection(_In_ HANDLE hProcess,
                                               _In_ REFGUID rguid,
                                               _Out_opt_ DWORD* pcbData,
                                               _In_ PVOID pvRemoteDetoursSection)
 {
     if (pcbData)
     {
-        *pcbData = 0;
+        *pcbData = 0U;
     }
 
-    PBYTE pbData = static_cast<PBYTE>(pvRemoteDetoursSection);
+    PBYTE const pbData{ static_cast<PBYTE>(pvRemoteDetoursSection) };
 
-    DETOUR_SECTION_HEADER header;
+    DETOUR_SECTION_HEADER header{};
     if (!ReadProcessMemory(hProcess, pbData, &header, sizeof(header), nullptr))
     {
         DETOUR_TRACE(("ReadProcessMemory(dsh@%p..%p) failed: %lu\n",
@@ -234,14 +235,14 @@ static PVOID FindPayloadInRemoteDetourSection(_In_ HANDLE hProcess,
         return nullptr;
     }
 
-    if (header.nDataOffset == 0)
+    if (header.nDataOffset == 0U)
     {
         header.nDataOffset = header.cbHeaderSize;
     }
 
-    for (PVOID pvSection = pbData + header.nDataOffset; pvSection < pbData + header.cbDataSize;)
+    for (PVOID pvSection{ pbData + header.nDataOffset }; pvSection < pbData + header.cbDataSize;)
     {
-        DETOUR_SECTION_RECORD section;
+        DETOUR_SECTION_RECORD section{};
         if (!ReadProcessMemory(hProcess, pvSection, &section, sizeof(section), nullptr))
         {
             DETOUR_TRACE(("ReadProcessMemory(dsr@%p..%p) failed: %lu\n",
@@ -278,11 +279,11 @@ _Success_(return != nullptr)
         return nullptr;
     }
 
-    IMAGE_NT_HEADERS32 header;
-    PVOID pvRemoteHeader;
-    for (HMODULE hMod = nullptr; (hMod = EnumerateModulesInProcess(hProcess, hMod, &header, &pvRemoteHeader)) != nullptr;)
+    IMAGE_NT_HEADERS32 header{};
+    PVOID pvRemoteHeader{};
+    for (HMODULE hMod{ nullptr }; (hMod = EnumerateModulesInProcess(hProcess, hMod, &header, &pvRemoteHeader)) != nullptr;)
     {
-        PVOID pvData = FindDetourSectionInRemoteModule(hProcess, hMod, &header, pvRemoteHeader);
+        PVOID pvData{ FindDetourSectionInRemoteModule(hProcess, hMod, &header, pvRemoteHeader) };
         if (pvData != nullptr)
         {
             pvData = FindPayloadInRemoteDetourSection(hProcess, rguid, pcbData, pvData);
@@ -301,17 +302,17 @@ _Success_(return != nullptr)
 //
 // Find a region of memory in which we can create a replacement import table.
 //
-static PBYTE FindAndAllocateNearBase(HANDLE hProcess, PBYTE pbModule, PBYTE pbBase, DWORD cbAlloc)
+[[nodiscard]] static PBYTE FindAndAllocateNearBase(HANDLE hProcess, [[maybe_unused]] PBYTE pbModule, PBYTE pbBase, DWORD cbAlloc)
 {
-    MEMORY_BASIC_INFORMATION mbi;
+    MEMORY_BASIC_INFORMATION mbi{};
     ZeroMemory(&mbi, sizeof(mbi));
 
-    PBYTE pbLast = pbBase;
+    PBYTE pbLast{ pbBase };
     for (;; pbLast = static_cast<PBYTE>(mbi.BaseAddress) + mbi.RegionSize)
     {
 
         ZeroMemory(&mbi, sizeof(mbi));
-        if (VirtualQueryEx(hProcess, reinterpret_cast<PVOID>(pbLast), &mbi, sizeof(mbi)) == 0)
+        if (VirtualQueryEx(hProcess, reinterpret_cast<PVOID>(pbLast), &mbi, sizeof(mbi)) == 0U)
         {
             if (GetLastError() == ERROR_INVALID_PARAMETER)
             {
@@ -324,7 +325,7 @@ static PBYTE FindAndAllocateNearBase(HANDLE hProcess, PBYTE pbModule, PBYTE pbBa
         // Usermode address space has such an unaligned region size always at the
         // end and only at the end.
         //
-        if ((mbi.RegionSize & 0xfff) == 0xfff)
+        if ((mbi.RegionSize & 0xfffU) == 0xfffU)
         {
             break;
         }
@@ -337,24 +338,23 @@ static PBYTE FindAndAllocateNearBase(HANDLE hProcess, PBYTE pbModule, PBYTE pbBa
         }
 
         // Use the max of mbi.BaseAddress and pbBase, in case mbi.BaseAddress < pbBase.
-        PBYTE pbAddress = static_cast<PBYTE>(mbi.BaseAddress) > pbBase ? static_cast<PBYTE>(mbi.BaseAddress) : pbBase;
+        PBYTE pbAddress{ static_cast<PBYTE>(mbi.BaseAddress) > pbBase ? static_cast<PBYTE>(mbi.BaseAddress) : pbBase };
 
         // Round pbAddress up to the nearest MM allocation boundary.
-        const DWORD_PTR mmGranularityMinusOne = static_cast<DWORD_PTR>(MM_ALLOCATION_GRANULARITY - 1);
+        const DWORD_PTR mmGranularityMinusOne{ static_cast<DWORD_PTR>(MM_ALLOCATION_GRANULARITY - 1) };
         pbAddress = reinterpret_cast<PBYTE>((reinterpret_cast<DWORD_PTR>(pbAddress) + mmGranularityMinusOne) & ~mmGranularityMinusOne);
 
 #ifdef _WIN64
         // The offset from pbModule to any replacement import must fit into 32 bits.
         // For simplicity, we check that the offset to the last byte fits into 32 bits,
         // instead of the largest offset we'll actually use. The values are very similar.
-        const std::size_t GB4 = (((static_cast<std::size_t>(1)) << 32) - 1);
+        const std::size_t GB4{ (((static_cast<std::size_t>(1)) << 32) - 1) };
         if (static_cast<std::size_t>(pbAddress + cbAlloc - 1 - pbModule) > GB4)
         {
             DETOUR_TRACE(("FindAndAllocateNearBase(1) failing due to distance >4GB %p\n", pbAddress));
             return nullptr;
         }
 #else
-        UNREFERENCED_PARAMETER(pbModule);
 #endif
 
         DETOUR_TRACE(("Free region %p..%p\n",
@@ -363,8 +363,8 @@ static PBYTE FindAndAllocateNearBase(HANDLE hProcess, PBYTE pbModule, PBYTE pbBa
 
         for (; pbAddress < static_cast<PBYTE>(mbi.BaseAddress) + mbi.RegionSize; pbAddress += MM_ALLOCATION_GRANULARITY)
         {
-            PBYTE pbAlloc = static_cast<PBYTE>(VirtualAllocEx(hProcess, pbAddress, cbAlloc,
-                                                              MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+            PBYTE const pbAlloc{ static_cast<PBYTE>(VirtualAllocEx(hProcess, pbAddress, cbAlloc,
+                                                              MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) };
             if (pbAlloc == nullptr)
             {
                 DETOUR_TRACE(("VirtualAllocEx(%p) failed: %lu\n", pbAddress, GetLastError()));
@@ -386,21 +386,21 @@ static PBYTE FindAndAllocateNearBase(HANDLE hProcess, PBYTE pbModule, PBYTE pbBa
     return nullptr;
 }
 
-static inline DWORD PadToDword(DWORD dw)
+[[nodiscard]] static constexpr DWORD PadToDword(const DWORD dw) noexcept
 {
-    return (dw + 3) & ~3u;
+    return (dw + 3U) & ~3U;
 }
 
-static inline DWORD PadToDwordPtr(DWORD dw)
+[[nodiscard]] static constexpr DWORD PadToDwordPtr(const DWORD dw) noexcept
 {
-    return (dw + 7) & ~7u;
+    return (dw + 7U) & ~7U;
 }
 
-static inline HRESULT ReplaceOptionalSizeA(_Inout_z_count_(cchDest) LPSTR pszDest,
+[[nodiscard]] static inline HRESULT ReplaceOptionalSizeA(_Inout_z_count_(cchDest) LPSTR pszDest,
                                            _In_ std::size_t cchDest,
                                            _In_z_ LPCSTR pszSize)
 {
-    if ((cchDest == 0) || (pszDest == nullptr) || (pszSize == nullptr) ||
+    if ((cchDest == 0U) || (pszDest == nullptr) || (pszSize == nullptr) ||
         (pszSize[0] == '\0') || (pszSize[1] == '\0') || (pszSize[2] != '\0'))
     {
 
@@ -408,7 +408,7 @@ static inline HRESULT ReplaceOptionalSizeA(_Inout_z_count_(cchDest) LPSTR pszDes
         return ERROR_INVALID_PARAMETER;
     }
 
-    for (; cchDest >= 2; cchDest--, pszDest++)
+    for (; cchDest >= 2U; --cchDest, ++pszDest)
     {
         if ((pszDest[0] == '?') && (pszDest[1] == '?'))
         {
@@ -421,7 +421,7 @@ static inline HRESULT ReplaceOptionalSizeA(_Inout_z_count_(cchDest) LPSTR pszDes
     return S_OK;
 }
 
-static BOOL RecordExeRestore(HANDLE hProcess, HMODULE hModule, DETOUR_EXE_RESTORE& der)
+[[nodiscard]] static BOOL RecordExeRestore(HANDLE hProcess, HMODULE hModule, DETOUR_EXE_RESTORE& der)
 {
     // Save the various headers for DetourRestoreAfterWith.
     ZeroMemory(&der, sizeof(der));
@@ -470,8 +470,8 @@ static BOOL RecordExeRestore(HANDLE hProcess, HMODULE hModule, DETOUR_EXE_RESTOR
 
     if (der.inh.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC)
     {
-        if ((der.inh32.CLR_DIRECTORY.VirtualAddress != 0) &&
-            (der.inh32.CLR_DIRECTORY.Size != 0))
+        if ((der.inh32.CLR_DIRECTORY.VirtualAddress != 0U) &&
+            (der.inh32.CLR_DIRECTORY.Size != 0U))
         {
 
             DETOUR_TRACE(("CLR32.VirtAddr=%08lx, CLR.Size=%lu\n",
@@ -483,8 +483,8 @@ static BOOL RecordExeRestore(HANDLE hProcess, HMODULE hModule, DETOUR_EXE_RESTOR
     }
     else if (der.inh.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC)
     {
-        if ((der.inh64.CLR_DIRECTORY.VirtualAddress != 0) &&
-            (der.inh64.CLR_DIRECTORY.Size != 0))
+        if ((der.inh64.CLR_DIRECTORY.VirtualAddress != 0U) &&
+            (der.inh64.CLR_DIRECTORY.Size != 0U))
         {
 
             DETOUR_TRACE(("CLR64.VirtAddr=%08lx, CLR.Size=%lu\n",
@@ -552,19 +552,19 @@ static BOOL RecordExeRestore(HANDLE hProcess, HMODULE hModule, DETOUR_EXE_RESTOR
 
 C_ASSERT(sizeof(IMAGE_NT_HEADERS64) == sizeof(IMAGE_NT_HEADERS32) + 16);
 
-static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
+[[nodiscard]] static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
                              DETOUR_EXE_RESTORE& der)
 {
-    IMAGE_DOS_HEADER idh;
-    IMAGE_NT_HEADERS32 inh32;
-    IMAGE_NT_HEADERS64 inh64;
-    IMAGE_SECTION_HEADER sects[32];
-    PBYTE pbModule = reinterpret_cast<PBYTE>(hModule);
-    DWORD n;
+    IMAGE_DOS_HEADER idh{};
+    IMAGE_NT_HEADERS32 inh32{};
+    IMAGE_NT_HEADERS64 inh64{};
+    std::array<IMAGE_SECTION_HEADER, 32> sects{};
+    PBYTE const pbModule{ reinterpret_cast<PBYTE>(hModule) };
+    DWORD n{ 0U };
 
     ZeroMemory(&inh32, sizeof(inh32));
     ZeroMemory(&inh64, sizeof(inh64));
-    ZeroMemory(sects, sizeof(sects));
+    ZeroMemory(sects.data(), sizeof(sects));
 
     DETOUR_TRACE(("UpdateFrom32To64(%04x)\n", machine));
     //////////////////////////////////////////////////////// Read old headers.
@@ -578,7 +578,7 @@ static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
     DETOUR_TRACE(("ReadProcessMemory(idh@%p..%p)\n",
                   pbModule, pbModule + sizeof(idh)));
 
-    PBYTE pnh = pbModule + idh.e_lfanew;
+    PBYTE const pnh{ pbModule + idh.e_lfanew };
     if (!ReadProcessMemory(hProcess, pnh, &inh32, sizeof(inh32), nullptr))
     {
         DETOUR_TRACE(("ReadProcessMemory(inh@%p..%p) failed: %lu\n",
@@ -592,11 +592,11 @@ static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
         return FALSE;
     }
 
-    PBYTE psects = pnh +
+    PBYTE psects{ pnh +
                    FIELD_OFFSET(IMAGE_NT_HEADERS, OptionalHeader) +
-                   inh32.FileHeader.SizeOfOptionalHeader;
-    ULONG cb = inh32.FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER);
-    if (!ReadProcessMemory(hProcess, psects, &sects, cb, nullptr))
+                   inh32.FileHeader.SizeOfOptionalHeader };
+    ULONG cb(inh32.FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER));
+    if (!ReadProcessMemory(hProcess, psects, sects.data(), cb, nullptr))
     {
         DETOUR_TRACE(("ReadProcessMemory(ish@%p..%p) failed: %lu\n",
                       psects, psects + cb, GetLastError()));
@@ -640,14 +640,14 @@ static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
     inh64.OptionalHeader.SizeOfHeapCommit = inh32.OptionalHeader.SizeOfHeapCommit;
     inh64.OptionalHeader.LoaderFlags = inh32.OptionalHeader.LoaderFlags;
     inh64.OptionalHeader.NumberOfRvaAndSizes = inh32.OptionalHeader.NumberOfRvaAndSizes;
-    for (n = 0; n < IMAGE_NUMBEROF_DIRECTORY_ENTRIES; ++n)
+    for (n = 0U; n < IMAGE_NUMBEROF_DIRECTORY_ENTRIES; ++n)
     {
         inh64.OptionalHeader.DataDirectory[n] = inh32.OptionalHeader.DataDirectory[n];
     }
 
     /////////////////////////////////////////////////////// Write new headers.
     //
-    DWORD dwProtect = 0;
+    DWORD dwProtect{ 0U };
     if (!DetourVirtualProtectSameExecuteEx(hProcess, pbModule, inh64.OptionalHeader.SizeOfHeaders,
                                            PAGE_EXECUTE_READWRITE, &dwProtect))
     {
@@ -683,8 +683,8 @@ static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
     // Remove the import table.
     if ((der.pclr != nullptr) && (der.clr.Flags & COMIMAGE_FLAGS_ILONLY))
     {
-        inh64.IMPORT_DIRECTORY.VirtualAddress = 0;
-        inh64.IMPORT_DIRECTORY.Size = 0;
+        inh64.IMPORT_DIRECTORY.VirtualAddress = 0U;
+        inh64.IMPORT_DIRECTORY.Size = 0U;
 
         if (!WriteProcessMemory(hProcess, pnh, &inh64, sizeof(inh64), nullptr))
         {
@@ -694,7 +694,7 @@ static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
         }
     }
 
-    DWORD dwOld = 0;
+    DWORD dwOld{ 0U };
     if (!VirtualProtectEx(hProcess, pbModule, inh64.OptionalHeader.SizeOfHeaders,
                           dwProtect, &dwOld))
     {
@@ -707,7 +707,7 @@ static BOOL UpdateFrom32To64(HANDLE hProcess, HMODULE hModule, WORD machine,
 
 using LPFN_ISWOW64PROCESS = BOOL(WINAPI*)(HANDLE, PBOOL);
 
-static BOOL IsWow64ProcessHelper(HANDLE hProcess,
+[[nodiscard]] static BOOL IsWow64ProcessHelper(HANDLE hProcess,
                                  PBOOL Wow64Process)
 {
 #ifdef _X86_
@@ -718,15 +718,15 @@ static BOOL IsWow64ProcessHelper(HANDLE hProcess,
 
     // IsWow64Process is not available on all supported versions of Windows.
     //
-    HMODULE hKernel32 = LoadLibraryW(L"KERNEL32.DLL");
+    HMODULE hKernel32{ LoadLibraryW(L"KERNEL32.DLL") };
     if (hKernel32 == nullptr)
     {
         DETOUR_TRACE(("LoadLibraryW failed: %lu\n", GetLastError()));
         return FALSE;
     }
 
-    LPFN_ISWOW64PROCESS pfnIsWow64Process = reinterpret_cast<LPFN_ISWOW64PROCESS>(GetProcAddress(
-        hKernel32, "IsWow64Process"));
+    LPFN_ISWOW64PROCESS pfnIsWow64Process{ reinterpret_cast<LPFN_ISWOW64PROCESS>(GetProcAddress(
+        hKernel32, "IsWow64Process")) };
 
     if (pfnIsWow64Process == nullptr)
     {
@@ -747,16 +747,16 @@ BOOL WINAPI DetourUpdateProcessWithDll(_In_ HANDLE hProcess,
 {
     // Find the next memory region that contains a mapped PE image.
     //
-    BOOL bIs32BitProcess;
-    BOOL bIs64BitOS = FALSE;
-    HMODULE hModule = nullptr;
-    HMODULE hLast = nullptr;
+    BOOL bIs32BitProcess{};
+    BOOL bIs64BitOS{ FALSE };
+    HMODULE hModule{ nullptr };
+    HMODULE hLast{ nullptr };
 
     DETOUR_TRACE(("DetourUpdateProcessWithDll(%p,dlls=%lu)\n", hProcess, nDlls));
 
     for (;;)
     {
-        IMAGE_NT_HEADERS32 inh;
+        IMAGE_NT_HEADERS32 inh{};
 
         if ((hLast = EnumerateModulesInProcess(hProcess, hLast, &inh, nullptr)) == nullptr)
         {
@@ -766,7 +766,7 @@ BOOL WINAPI DetourUpdateProcessWithDll(_In_ HANDLE hProcess,
         DETOUR_TRACE(("%p  machine=%04x magic=%04x\n",
                       hLast, inh.FileHeader.Machine, inh.OptionalHeader.Magic));
 
-        if ((inh.FileHeader.Characteristics & IMAGE_FILE_DLL) == 0)
+        if ((inh.FileHeader.Characteristics & IMAGE_FILE_DLL) == 0U)
         {
             hModule = hLast;
             DETOUR_TRACE(("%p  Found EXE\n", hLast));
@@ -831,19 +831,19 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
 {
     // Find the next memory region that contains a mapped PE image.
     //
-    BOOL bIs32BitExe = FALSE;
+    BOOL bIs32BitExe{ FALSE };
 
     DETOUR_TRACE(("DetourUpdateProcessWithDllEx(%p,%p,dlls=%lu)\n", hProcess, hModule, nDlls));
 
-    IMAGE_NT_HEADERS32 inh;
+    IMAGE_NT_HEADERS32 inh{};
 
-    if ((hModule == nullptr) || !LoadNtHeaderFromProcess(hProcess, hModule, &inh))
+    if ((hModule == nullptr) || (!LoadNtHeaderFromProcess(hProcess, hModule, &inh)))
     {
         SetLastError(ERROR_INVALID_OPERATION);
         return FALSE;
     }
 
-    if ((inh.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC) && (inh.FileHeader.Machine != 0))
+    if ((inh.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC) && (inh.FileHeader.Machine != 0U))
     {
 
         bIs32BitExe = TRUE;
@@ -859,7 +859,7 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
 
     // Save the various headers for DetourRestoreAfterWith.
     //
-    DETOUR_EXE_RESTORE der;
+    DETOUR_EXE_RESTORE der{};
 
     if (!RecordExeRestore(hProcess, hModule, der))
     {
@@ -868,11 +868,11 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
 
 #if defined(DETOURS_64BIT)
     // Try to convert a neutral 32-bit managed binary to a 64-bit managed binary.
-    if (bIs32BitExe && !bIs32BitProcess)
+    if ((bIs32BitExe) && (!bIs32BitProcess))
     {
-        if (!der.pclr                                         // Native binary
-            || ((der.clr.Flags & COMIMAGE_FLAGS_ILONLY) == 0) // Or mixed-mode MSIL
-            || ((der.clr.Flags & COMIMAGE_FLAGS_32BITREQUIRED) != 0))
+        if ((!der.pclr)                                         // Native binary
+            || ((der.clr.Flags & COMIMAGE_FLAGS_ILONLY) == 0U) // Or mixed-mode MSIL
+            || ((der.clr.Flags & COMIMAGE_FLAGS_32BITREQUIRED) != 0U))
         { // Or 32BIT Required MSIL
 
             SetLastError(ERROR_INVALID_HANDLE);
@@ -920,7 +920,7 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
         return FALSE;
     }
 #elif defined(DETOURS_64BIT)
-    if (bIs32BitProcess || bIs32BitExe)
+    if ((bIs32BitProcess) || (bIs32BitExe))
     {
         // Can't detour a 32-bit process with 64-bit code.
         SetLastError(ERROR_INVALID_HANDLE);
@@ -942,11 +942,11 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
     //
     if (der.pclr != nullptr)
     {
-        DETOUR_CLR_HEADER clr;
+        DETOUR_CLR_HEADER clr{};
         CopyMemory(&clr, &der.clr, sizeof(clr));
         clr.Flags &= ~COMIMAGE_FLAGS_ILONLY; // Clear the IL_ONLY flag.
 
-        DWORD dwProtect;
+        DWORD dwProtect{};
         if (!DetourVirtualProtectSameExecuteEx(hProcess, der.pclr, sizeof(clr), PAGE_READWRITE, &dwProtect))
         {
             DETOUR_TRACE(("VirtualProtectEx(clr) write failed: %lu\n", GetLastError()));
@@ -1003,9 +1003,9 @@ BOOL WINAPI DetourCreateProcessWithDllA(_In_opt_ LPCSTR lpApplicationName,
                                         _In_ LPCSTR lpDllName,
                                         _In_opt_ PDETOUR_CREATE_PROCESS_ROUTINEA pfCreateProcessA)
 {
-    const DWORD dwMyCreationFlags = (dwCreationFlags | CREATE_SUSPENDED);
-    PROCESS_INFORMATION pi;
-    BOOL fResult = FALSE;
+    const DWORD dwMyCreationFlags{ (dwCreationFlags | CREATE_SUSPENDED) };
+    PROCESS_INFORMATION pi{};
+    BOOL fResult{ FALSE };
 
     if (pfCreateProcessA == nullptr)
     {
@@ -1033,16 +1033,16 @@ BOOL WINAPI DetourCreateProcessWithDllA(_In_opt_ LPCSTR lpApplicationName,
         return FALSE;
     }
 
-    LPCSTR rlpDlls[2];
-    DWORD nDlls = 0;
+    std::array<LPCSTR, 2> rlpDlls{};
+    DWORD nDlls{ 0U };
     if (lpDllName != nullptr)
     {
         rlpDlls[nDlls++] = lpDllName;
     }
 
-    if (!DetourUpdateProcessWithDll(pi.hProcess, rlpDlls, nDlls))
+    if (!DetourUpdateProcessWithDll(pi.hProcess, rlpDlls.data(), nDlls))
     {
-        TerminateProcess(pi.hProcess, ~0u);
+        TerminateProcess(pi.hProcess, ~0U);
         return FALSE;
     }
 
@@ -1067,15 +1067,15 @@ BOOL WINAPI DetourCreateProcessWithDllW(_In_opt_ LPCWSTR lpApplicationName,
                                         _In_ LPCSTR lpDllName,
                                         _In_opt_ PDETOUR_CREATE_PROCESS_ROUTINEW pfCreateProcessW)
 {
-    const DWORD dwMyCreationFlags = (dwCreationFlags | CREATE_SUSPENDED);
-    PROCESS_INFORMATION pi;
+    const DWORD dwMyCreationFlags{ (dwCreationFlags | CREATE_SUSPENDED) };
+    PROCESS_INFORMATION pi{};
 
     if (pfCreateProcessW == nullptr)
     {
         pfCreateProcessW = CreateProcessW;
     }
 
-    const BOOL fResult = pfCreateProcessW(lpApplicationName,
+    const BOOL fResult{ pfCreateProcessW(lpApplicationName,
                                           lpCommandLine,
                                           lpProcessAttributes,
                                           lpThreadAttributes,
@@ -1084,7 +1084,7 @@ BOOL WINAPI DetourCreateProcessWithDllW(_In_opt_ LPCWSTR lpApplicationName,
                                           lpEnvironment,
                                           lpCurrentDirectory,
                                           lpStartupInfo,
-                                          &pi);
+                                          &pi) };
 
     if (lpProcessInformation)
     {
@@ -1096,16 +1096,16 @@ BOOL WINAPI DetourCreateProcessWithDllW(_In_opt_ LPCWSTR lpApplicationName,
         return FALSE;
     }
 
-    LPCSTR rlpDlls[2];
-    DWORD nDlls = 0;
+    std::array<LPCSTR, 2> rlpDlls{};
+    DWORD nDlls{ 0U };
     if (lpDllName != nullptr)
     {
         rlpDlls[nDlls++] = lpDllName;
     }
 
-    if (!DetourUpdateProcessWithDll(pi.hProcess, rlpDlls, nDlls))
+    if (!DetourUpdateProcessWithDll(pi.hProcess, rlpDlls.data(), nDlls))
     {
-        TerminateProcess(pi.hProcess, ~0u);
+        TerminateProcess(pi.hProcess, ~0U);
         return FALSE;
     }
 
@@ -1136,15 +1136,15 @@ _Success_(return != nullptr)
         return nullptr;
     }
 
-    const DWORD cbTotal = (sizeof(IMAGE_DOS_HEADER) +
+    const DWORD cbTotal(static_cast<DWORD>(sizeof(IMAGE_DOS_HEADER) +
                            sizeof(IMAGE_NT_HEADERS) +
                            sizeof(IMAGE_SECTION_HEADER) +
                            sizeof(DETOUR_SECTION_HEADER) +
                            sizeof(DETOUR_SECTION_RECORD) +
-                           cbData);
+                           cbData));
 
-    PBYTE pbBase = static_cast<PBYTE>(VirtualAllocEx(hProcess, nullptr, cbTotal,
-                                                     MEM_COMMIT, PAGE_READWRITE));
+    PBYTE const pbBase{ static_cast<PBYTE>(VirtualAllocEx(hProcess, nullptr, cbTotal,
+                                                     MEM_COMMIT, PAGE_READWRITE)) };
     if (pbBase == nullptr)
     {
         DETOUR_TRACE(("VirtualAllocEx(%lu) failed: %lu\n", cbTotal, GetLastError()));
@@ -1156,18 +1156,18 @@ _Success_(return != nullptr)
     // so DetourFreePayload can use "DetourGetContainingModule(Payload pointer)" to get the above "pbBase" pointer,
     // pbBase: the memory block allocated by VirtualAllocEx will be released in DetourFreePayload by VirtualFree.
 
-    PBYTE pbTarget = pbBase;
-    IMAGE_DOS_HEADER idh;
-    IMAGE_NT_HEADERS inh;
-    IMAGE_SECTION_HEADER ish;
-    DETOUR_SECTION_HEADER dsh;
-    DETOUR_SECTION_RECORD dsr;
-    SIZE_T cbWrote = 0;
+    PBYTE pbTarget{ pbBase };
+    IMAGE_DOS_HEADER idh{};
+    IMAGE_NT_HEADERS inh{};
+    IMAGE_SECTION_HEADER ish{};
+    DETOUR_SECTION_HEADER dsh{};
+    DETOUR_SECTION_RECORD dsr{};
+    SIZE_T cbWrote{ 0U };
 
     ZeroMemory(&idh, sizeof(idh));
     idh.e_magic = IMAGE_DOS_SIGNATURE;
     idh.e_lfanew = sizeof(idh);
-    if (!WriteProcessMemory(hProcess, pbTarget, &idh, sizeof(idh), &cbWrote) ||
+    if ((!WriteProcessMemory(hProcess, pbTarget, &idh, sizeof(idh), &cbWrote)) ||
         (cbWrote != sizeof(idh)))
     {
         DETOUR_TRACE(("WriteProcessMemory(idh) failed: %lu\n", GetLastError()));
@@ -1181,7 +1181,7 @@ _Success_(return != nullptr)
     inh.FileHeader.Characteristics = IMAGE_FILE_DLL;
     inh.FileHeader.NumberOfSections = 1;
     inh.OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR_MAGIC;
-    if (!WriteProcessMemory(hProcess, pbTarget, &inh, sizeof(inh), &cbWrote) ||
+    if ((!WriteProcessMemory(hProcess, pbTarget, &inh, sizeof(inh), &cbWrote)) ||
         (cbWrote != sizeof(inh)))
     {
         return nullptr;
@@ -1194,7 +1194,7 @@ _Success_(return != nullptr)
     ish.SizeOfRawData = (sizeof(DETOUR_SECTION_HEADER) +
                          sizeof(DETOUR_SECTION_RECORD) +
                          cbData);
-    if (!WriteProcessMemory(hProcess, pbTarget, &ish, sizeof(ish), &cbWrote) ||
+    if ((!WriteProcessMemory(hProcess, pbTarget, &ish, sizeof(ish), &cbWrote)) ||
         (cbWrote != sizeof(ish)))
     {
         return nullptr;
@@ -1208,7 +1208,7 @@ _Success_(return != nullptr)
     dsh.cbDataSize = (sizeof(DETOUR_SECTION_HEADER) +
                       sizeof(DETOUR_SECTION_RECORD) +
                       cbData);
-    if (!WriteProcessMemory(hProcess, pbTarget, &dsh, sizeof(dsh), &cbWrote) ||
+    if ((!WriteProcessMemory(hProcess, pbTarget, &dsh, sizeof(dsh), &cbWrote)) ||
         (cbWrote != sizeof(dsh)))
     {
         return nullptr;
@@ -1217,16 +1217,16 @@ _Success_(return != nullptr)
 
     ZeroMemory(&dsr, sizeof(dsr));
     dsr.cbBytes = cbData + sizeof(DETOUR_SECTION_RECORD);
-    dsr.nReserved = 0;
+    dsr.nReserved = 0U;
     dsr.guid = rguid;
-    if (!WriteProcessMemory(hProcess, pbTarget, &dsr, sizeof(dsr), &cbWrote) ||
+    if ((!WriteProcessMemory(hProcess, pbTarget, &dsr, sizeof(dsr), &cbWrote)) ||
         (cbWrote != sizeof(dsr)))
     {
         return nullptr;
     }
     pbTarget += sizeof(dsr);
 
-    if (!WriteProcessMemory(hProcess, pbTarget, pvData, cbData, &cbWrote) ||
+    if ((!WriteProcessMemory(hProcess, pbTarget, pvData, cbData, &cbWrote)) ||
         (cbWrote != cbData))
     {
         return nullptr;
@@ -1239,19 +1239,19 @@ _Success_(return != nullptr)
     return pbTarget;
 }
 
-static BOOL s_fSearchedForHelper = FALSE;
-static PDETOUR_EXE_HELPER s_pHelper = nullptr;
+static BOOL s_fSearchedForHelper{ FALSE };
+static PDETOUR_EXE_HELPER s_pHelper{ nullptr };
 
 VOID CALLBACK DetourFinishHelperProcess(_In_ HWND,
                                         _In_ HINSTANCE,
                                         _In_ LPSTR,
                                         _In_ INT)
 {
-    LPCSTR* rlpDlls = nullptr;
-    DWORD Result = 9900;
-    DWORD cOffset = 0;
-    DWORD cSize = 0;
-    HANDLE hProcess = nullptr;
+    LPCSTR* rlpDlls{ nullptr };
+    DWORD Result{ 9900U };
+    DWORD cOffset{ 0U };
+    DWORD cSize{ 0U };
+    HANDLE hProcess{ nullptr };
 
     if (s_pHelper == nullptr)
     {
@@ -1271,10 +1271,10 @@ VOID CALLBACK DetourFinishHelperProcess(_In_ HWND,
 
     rlpDlls = new NOTHROW LPCSTR[s_pHelper->nDlls];
     cSize = s_pHelper->cb - sizeof(DETOUR_EXE_HELPER);
-    for (DWORD n = 0; n < s_pHelper->nDlls; ++n)
+    for (DWORD n{ 0U }; n < s_pHelper->nDlls; ++n)
     {
-        std::size_t cchDest = 0;
-        const HRESULT hr = StringCchLengthA(&s_pHelper->rDlls[cOffset], cSize - cOffset, &cchDest);
+        std::size_t cchDest{ 0U };
+        const HRESULT hr{ StringCchLengthA(&s_pHelper->rDlls[cOffset], cSize - cOffset, &cchDest) };
         if (!SUCCEEDED(hr))
         {
             Result = 9902;
@@ -1292,7 +1292,7 @@ VOID CALLBACK DetourFinishHelperProcess(_In_ HWND,
         Result = 9903;
         goto Cleanup;
     }
-    Result = 0;
+    Result = 0U;
 
 Cleanup:
     if (rlpDlls != nullptr)
@@ -1316,8 +1316,8 @@ Cleanup:
 
 BOOL WINAPI DetourIsHelperProcess(VOID)
 {
-    PVOID pvData;
-    DWORD cbData;
+    PVOID pvData{};
+    DWORD cbData{};
 
     if (s_fSearchedForHelper)
     {
@@ -1342,15 +1342,15 @@ BOOL WINAPI DetourIsHelperProcess(VOID)
     return TRUE;
 }
 
-static BOOL WINAPI AllocExeHelper(_Out_ PDETOUR_EXE_HELPER* pHelper,
+[[nodiscard]] static BOOL WINAPI AllocExeHelper(_Out_ PDETOUR_EXE_HELPER* pHelper,
                                   _In_ DWORD dwTargetPid,
                                   _In_ DWORD nDlls,
                                   _In_reads_(nDlls) LPCSTR* rlpDlls)
 {
-    PDETOUR_EXE_HELPER Helper = nullptr;
-    BOOL Result = FALSE;
-    _Field_range_(0, cSize - 4) DWORD cOffset = 0;
-    DWORD cSize = 4;
+    PDETOUR_EXE_HELPER Helper{ nullptr };
+    BOOL Result{ FALSE };
+    _Field_range_(0, cSize - 4) DWORD cOffset{ 0U };
+    DWORD cSize{ 4U };
 
     if (pHelper == nullptr)
     {
@@ -1364,10 +1364,10 @@ static BOOL WINAPI AllocExeHelper(_Out_ PDETOUR_EXE_HELPER* pHelper,
         goto Cleanup;
     }
 
-    for (DWORD n = 0; n < nDlls; ++n)
+    for (DWORD n{ 0U }; n < nDlls; ++n)
     {
-        HRESULT hr;
-        std::size_t cchDest = 0;
+        HRESULT hr{};
+        std::size_t cchDest{ 0U };
 
         hr = StringCchLengthA(rlpDlls[n], 4096, &cchDest);
         if (!SUCCEEDED(hr))
@@ -1388,12 +1388,12 @@ static BOOL WINAPI AllocExeHelper(_Out_ PDETOUR_EXE_HELPER* pHelper,
     Helper->pid = dwTargetPid;
     Helper->nDlls = nDlls;
 
-    for (DWORD n = 0; n < nDlls; ++n)
+    for (DWORD n{ 0U }; n < nDlls; ++n)
     {
-        HRESULT hr;
-        std::size_t cchDest = 0;
+        HRESULT hr{};
+        std::size_t cchDest{ 0U };
 
-        if ((cOffset > 0x10000) || (cSize > 0x10000) || (cOffset + 2 >= cSize))
+        if ((cOffset > 0x10000U) || (cSize > 0x10000U) || (cOffset + 2 >= cSize))
         {
             goto Cleanup;
         }
@@ -1404,10 +1404,10 @@ static BOOL WINAPI AllocExeHelper(_Out_ PDETOUR_EXE_HELPER* pHelper,
         }
 
         _Analysis_assume_(cOffset + 1 < cSize);
-        _Analysis_assume_(cOffset < 0x10000);
-        _Analysis_assume_(cSize < 0x10000);
+        _Analysis_assume_(cOffset < 0x10000U);
+        _Analysis_assume_(cSize < 0x10000U);
 
-        PCHAR psz = &Helper->rDlls[cOffset];
+        PCHAR const psz{ &Helper->rDlls[cOffset] };
 
         hr = StringCchCopyA(psz, cSize - cOffset, rlpDlls[n]);
         if (!SUCCEEDED(hr))
@@ -1426,7 +1426,7 @@ static BOOL WINAPI AllocExeHelper(_Out_ PDETOUR_EXE_HELPER* pHelper,
 
         // Replace "32." with "64." or "64." with "32."
 
-        for (DWORD c = static_cast<DWORD>(cchDest) + 1; c > 3; --c)
+        for (DWORD c{ static_cast<DWORD>(cchDest) + 1U }; c > 3U; --c)
         {
 #if DETOURS_32BIT
             if ((psz[c - 3] == '3') && (psz[c - 2] == '2') && (psz[c - 1] == '.'))
@@ -1483,14 +1483,14 @@ BOOL WINAPI DetourProcessViaHelperDllsA(_In_ DWORD dwTargetPid,
                                         _In_reads_(nDlls) LPCSTR* rlpDlls,
                                         _In_ PDETOUR_CREATE_PROCESS_ROUTINEA pfCreateProcessA)
 {
-    BOOL Result = FALSE;
-    PROCESS_INFORMATION pi;
-    STARTUPINFOA si;
-    CHAR szExe[MAX_PATH];
-    CHAR szCommand[MAX_PATH];
-    PDETOUR_EXE_HELPER helper = nullptr;
-    HRESULT hr;
-    const DWORD nLen = GetEnvironmentVariableA("WINDIR", szExe, ARRAYSIZE(szExe));
+    BOOL Result{ FALSE };
+    PROCESS_INFORMATION pi{};
+    STARTUPINFOA si{};
+    std::array<CHAR, MAX_PATH> szExe{};
+    std::array<CHAR, MAX_PATH> szCommand{};
+    PDETOUR_EXE_HELPER helper{ nullptr };
+    HRESULT hr{};
+    const DWORD nLen{ GetEnvironmentVariableA("WINDIR", szExe.data(), static_cast<DWORD>(szExe.size())) };
 
     DETOUR_TRACE(("DetourProcessViaHelperDlls(pid=%lu,dlls=%lu)\n", dwTargetPid, nDlls));
     if ((nDlls < 1) || (nDlls > 4096))
@@ -1503,19 +1503,19 @@ BOOL WINAPI DetourProcessViaHelperDllsA(_In_ DWORD dwTargetPid,
         goto Cleanup;
     }
 
-    if ((nLen == 0) || (nLen >= ARRAYSIZE(szExe)))
+    if ((nLen == 0U) || (nLen >= szExe.size()))
     {
         goto Cleanup;
     }
 
 #if DETOURS_OPTION_BITS
 #if DETOURS_32BIT
-    hr = StringCchCatA(szExe, ARRAYSIZE(szExe), "\\sysnative\\rundll32.exe");
+    hr = StringCchCatA(szExe.data(), szExe.size(), "\\sysnative\\rundll32.exe");
 #else  // !DETOURS_32BIT
-    hr = StringCchCatA(szExe, ARRAYSIZE(szExe), "\\syswow64\\rundll32.exe");
+    hr = StringCchCatA(szExe.data(), szExe.size(), "\\syswow64\\rundll32.exe");
 #endif // !DETOURS_32BIT
 #else  // DETOURS_OPTIONS_BITS
-    hr = StringCchCatA(szExe, ARRAYSIZE(szExe), "\\system32\\rundll32.exe");
+    hr = StringCchCatA(szExe.data(), szExe.size(), "\\system32\\rundll32.exe");
 #endif // DETOURS_OPTIONS_BITS
     if (!SUCCEEDED(hr))
     {
@@ -1524,7 +1524,7 @@ BOOL WINAPI DetourProcessViaHelperDllsA(_In_ DWORD dwTargetPid,
 
     // for East Asia languages and so on, like Chinese, print format with "%hs" can not work fine before user call _tsetlocale(LC_ALL,_T(".ACP"));
     // so we can't use "%hs" in format string, because the dll that contain this code would inject to any process, even not call _tsetlocale(LC_ALL,_T(".ACP")) before
-    hr = StringCchPrintfA(szCommand, ARRAYSIZE(szCommand),
+    hr = StringCchPrintfA(szCommand.data(), szCommand.size(),
                           "rundll32.exe \"%s\",#1", &helper->rDlls[0]);
     if (!SUCCEEDED(hr))
     {
@@ -1535,8 +1535,8 @@ BOOL WINAPI DetourProcessViaHelperDllsA(_In_ DWORD dwTargetPid,
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
 
-    DETOUR_TRACE(("DetourProcessViaHelperDlls(\"%hs\", \"%hs\")\n", szExe, szCommand));
-    if (pfCreateProcessA(szExe, szCommand, nullptr, nullptr, FALSE, CREATE_SUSPENDED,
+    DETOUR_TRACE(("DetourProcessViaHelperDlls(\"%hs\", \"%hs\")\n", szExe.data(), szCommand.data()));
+    if (pfCreateProcessA(szExe.data(), szCommand.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED,
                          nullptr, nullptr, &si, &pi))
     {
 
@@ -1545,7 +1545,7 @@ BOOL WINAPI DetourProcessViaHelperDllsA(_In_ DWORD dwTargetPid,
                                         helper, helper->cb))
         {
             DETOUR_TRACE(("DetourCopyPayloadToProcess failed: %lu\n", GetLastError()));
-            TerminateProcess(pi.hProcess, ~0u);
+            TerminateProcess(pi.hProcess, ~0U);
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
             goto Cleanup;
@@ -1554,13 +1554,13 @@ BOOL WINAPI DetourProcessViaHelperDllsA(_In_ DWORD dwTargetPid,
         ResumeThread(pi.hThread);
         WaitForSingleObject(pi.hProcess, INFINITE);
 
-        DWORD dwResult = 500;
+        DWORD dwResult{ 500U };
         GetExitCodeProcess(pi.hProcess, &dwResult);
 
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
 
-        if (dwResult != 0)
+        if (dwResult != 0U)
         {
             DETOUR_TRACE(("Rundll32.exe failed: result=%lu\n", dwResult));
             goto Cleanup;
@@ -1590,16 +1590,16 @@ BOOL WINAPI DetourProcessViaHelperDllsW(_In_ DWORD dwTargetPid,
                                         _In_reads_(nDlls) LPCSTR* rlpDlls,
                                         _In_ PDETOUR_CREATE_PROCESS_ROUTINEW pfCreateProcessW)
 {
-    BOOL Result = FALSE;
-    PROCESS_INFORMATION pi;
-    STARTUPINFOW si;
-    WCHAR szExe[MAX_PATH];
-    WCHAR szCommand[MAX_PATH];
-    PDETOUR_EXE_HELPER helper = nullptr;
-    HRESULT hr;
-    WCHAR szDllName[MAX_PATH];
-    int cchWrittenWideChar;
-    const DWORD nLen = GetEnvironmentVariableW(L"WINDIR", szExe, ARRAYSIZE(szExe));
+    BOOL Result{ FALSE };
+    PROCESS_INFORMATION pi{};
+    STARTUPINFOW si{};
+    std::array<WCHAR, MAX_PATH> szExe{};
+    std::array<WCHAR, MAX_PATH> szCommand{};
+    PDETOUR_EXE_HELPER helper{ nullptr };
+    HRESULT hr{};
+    std::array<WCHAR, MAX_PATH> szDllName{};
+    int cchWrittenWideChar{};
+    const DWORD nLen{ GetEnvironmentVariableW(L"WINDIR", szExe.data(), static_cast<DWORD>(szExe.size())) };
 
     DETOUR_TRACE(("DetourProcessViaHelperDlls(pid=%lu,dlls=%lu)\n", dwTargetPid, nDlls));
     if ((nDlls < 1) || (nDlls > 4096))
@@ -1612,19 +1612,19 @@ BOOL WINAPI DetourProcessViaHelperDllsW(_In_ DWORD dwTargetPid,
         goto Cleanup;
     }
 
-    if ((nLen == 0) || (nLen >= ARRAYSIZE(szExe)))
+    if ((nLen == 0U) || (nLen >= szExe.size()))
     {
         goto Cleanup;
     }
 
 #if DETOURS_OPTION_BITS
 #if DETOURS_32BIT
-    hr = StringCchCatW(szExe, ARRAYSIZE(szExe), L"\\sysnative\\rundll32.exe");
+    hr = StringCchCatW(szExe.data(), szExe.size(), L"\\sysnative\\rundll32.exe");
 #else  // !DETOURS_32BIT
-    hr = StringCchCatW(szExe, ARRAYSIZE(szExe), L"\\syswow64\\rundll32.exe");
+    hr = StringCchCatW(szExe.data(), szExe.size(), L"\\syswow64\\rundll32.exe");
 #endif // !DETOURS_32BIT
 #else  // DETOURS_OPTIONS_BITS
-    hr = StringCchCatW(szExe, ARRAYSIZE(szExe), L"\\system32\\rundll32.exe");
+    hr = StringCchCatW(szExe.data(), szExe.size(), L"\\system32\\rundll32.exe");
 #endif // DETOURS_OPTIONS_BITS
     if (!SUCCEEDED(hr))
     {
@@ -1634,13 +1634,13 @@ BOOL WINAPI DetourProcessViaHelperDllsW(_In_ DWORD dwTargetPid,
     // for East Asia languages and so on, like Chinese, print format with "%hs" can not work fine before user call _tsetlocale(LC_ALL,_T(".ACP"));
     // so we can't use "%hs" in format string, because the dll that contain this code would inject to any process, even not call _tsetlocale(LC_ALL,_T(".ACP")) before
 
-    cchWrittenWideChar = MultiByteToWideChar(CP_ACP, 0, &helper->rDlls[0], -1, szDllName, ARRAYSIZE(szDllName));
-    if ((cchWrittenWideChar >= ARRAYSIZE(szDllName)) || (cchWrittenWideChar <= 0))
+    cchWrittenWideChar = MultiByteToWideChar(CP_ACP, 0, &helper->rDlls[0], -1, szDllName.data(), static_cast<int>(szDllName.size()));
+    if ((cchWrittenWideChar >= static_cast<int>(szDllName.size())) || (cchWrittenWideChar <= 0))
     {
         goto Cleanup;
     }
-    hr = StringCchPrintfW(szCommand, ARRAYSIZE(szCommand),
-                          L"rundll32.exe \"%s\",#1", szDllName);
+    hr = StringCchPrintfW(szCommand.data(), szCommand.size(),
+                          L"rundll32.exe \"%s\",#1", szDllName.data());
     if (!SUCCEEDED(hr))
     {
         goto Cleanup;
@@ -1650,8 +1650,8 @@ BOOL WINAPI DetourProcessViaHelperDllsW(_In_ DWORD dwTargetPid,
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
 
-    DETOUR_TRACE(("DetourProcessViaHelperDlls(\"%ls\", \"%ls\")\n", szExe, szCommand));
-    if (pfCreateProcessW(szExe, szCommand, nullptr, nullptr, FALSE, CREATE_SUSPENDED,
+    DETOUR_TRACE(("DetourProcessViaHelperDlls(\"%ls\", \"%ls\")\n", szExe.data(), szCommand.data()));
+    if (pfCreateProcessW(szExe.data(), szCommand.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED,
                          nullptr, nullptr, &si, &pi))
     {
 
@@ -1660,7 +1660,7 @@ BOOL WINAPI DetourProcessViaHelperDllsW(_In_ DWORD dwTargetPid,
                                         helper, helper->cb))
         {
             DETOUR_TRACE(("DetourCopyPayloadToProcess failed: %lu\n", GetLastError()));
-            TerminateProcess(pi.hProcess, ~0u);
+            TerminateProcess(pi.hProcess, ~0U);
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
             goto Cleanup;
@@ -1669,13 +1669,13 @@ BOOL WINAPI DetourProcessViaHelperDllsW(_In_ DWORD dwTargetPid,
         ResumeThread(pi.hThread);
         WaitForSingleObject(pi.hProcess, INFINITE);
 
-        DWORD dwResult = 500;
+        DWORD dwResult{ 500U };
         GetExitCodeProcess(pi.hProcess, &dwResult);
 
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
 
-        if (dwResult != 0)
+        if (dwResult != 0U)
         {
             DETOUR_TRACE(("Rundll32.exe failed: result=%lu\n", dwResult));
             goto Cleanup;
@@ -1711,7 +1711,7 @@ BOOL WINAPI DetourCreateProcessWithDllExA(_In_opt_ LPCSTR lpApplicationName,
         pfCreateProcessA = CreateProcessA;
     }
 
-    PROCESS_INFORMATION backup;
+    PROCESS_INFORMATION backup{};
     if (lpProcessInformation == nullptr)
     {
         lpProcessInformation = &backup;
@@ -1732,15 +1732,15 @@ BOOL WINAPI DetourCreateProcessWithDllExA(_In_opt_ LPCSTR lpApplicationName,
         return FALSE;
     }
 
-    LPCSTR szDll = lpDllName;
+    LPCSTR szDll{ lpDllName };
 
-    if (!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, &szDll, 1) &&
-        !DetourProcessViaHelperA(lpProcessInformation->dwProcessId,
+    if ((!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, &szDll, 1U)) &&
+        (!DetourProcessViaHelperA(lpProcessInformation->dwProcessId,
                                  lpDllName,
-                                 pfCreateProcessA))
+                                 pfCreateProcessA)))
     {
 
-        TerminateProcess(lpProcessInformation->hProcess, ~0u);
+        TerminateProcess(lpProcessInformation->hProcess, ~0U);
         CloseHandle(lpProcessInformation->hProcess);
         CloseHandle(lpProcessInformation->hThread);
         return FALSE;
@@ -1778,7 +1778,7 @@ BOOL WINAPI DetourCreateProcessWithDllExW(_In_opt_ LPCWSTR lpApplicationName,
         pfCreateProcessW = CreateProcessW;
     }
 
-    PROCESS_INFORMATION backup;
+    PROCESS_INFORMATION backup{};
     if (lpProcessInformation == nullptr)
     {
         lpProcessInformation = &backup;
@@ -1800,15 +1800,15 @@ BOOL WINAPI DetourCreateProcessWithDllExW(_In_opt_ LPCWSTR lpApplicationName,
     }
 
 
-    LPCSTR sz = lpDllName;
+    LPCSTR sz{ lpDllName };
 
-    if (!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, &sz, 1) &&
-        !DetourProcessViaHelperW(lpProcessInformation->dwProcessId,
+    if ((!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, &sz, 1U)) &&
+        (!DetourProcessViaHelperW(lpProcessInformation->dwProcessId,
                                  lpDllName,
-                                 pfCreateProcessW))
+                                 pfCreateProcessW)))
     {
 
-        TerminateProcess(lpProcessInformation->hProcess, ~0u);
+        TerminateProcess(lpProcessInformation->hProcess, ~0U);
         CloseHandle(lpProcessInformation->hProcess);
         CloseHandle(lpProcessInformation->hThread);
         return FALSE;
@@ -1846,7 +1846,7 @@ BOOL WINAPI DetourCreateProcessWithDllsA(_In_opt_ LPCSTR lpApplicationName,
         pfCreateProcessA = CreateProcessA;
     }
 
-    PROCESS_INFORMATION backup;
+    PROCESS_INFORMATION backup{};
     if (lpProcessInformation == nullptr)
     {
         lpProcessInformation = &backup;
@@ -1867,14 +1867,14 @@ BOOL WINAPI DetourCreateProcessWithDllsA(_In_opt_ LPCSTR lpApplicationName,
         return FALSE;
     }
 
-    if (!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, rlpDlls, nDlls) &&
-        !DetourProcessViaHelperDllsA(lpProcessInformation->dwProcessId,
+    if ((!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, rlpDlls, nDlls)) &&
+        (!DetourProcessViaHelperDllsA(lpProcessInformation->dwProcessId,
                                      nDlls,
                                      rlpDlls,
-                                     pfCreateProcessA))
+                                     pfCreateProcessA)))
     {
 
-        TerminateProcess(lpProcessInformation->hProcess, ~0u);
+        TerminateProcess(lpProcessInformation->hProcess, ~0U);
         CloseHandle(lpProcessInformation->hProcess);
         CloseHandle(lpProcessInformation->hThread);
         return FALSE;
@@ -1913,7 +1913,7 @@ BOOL WINAPI DetourCreateProcessWithDllsW(_In_opt_ LPCWSTR lpApplicationName,
         pfCreateProcessW = CreateProcessW;
     }
 
-    PROCESS_INFORMATION backup;
+    PROCESS_INFORMATION backup{};
     if (lpProcessInformation == nullptr)
     {
         lpProcessInformation = &backup;
@@ -1935,14 +1935,14 @@ BOOL WINAPI DetourCreateProcessWithDllsW(_In_opt_ LPCWSTR lpApplicationName,
     }
 
 
-    if (!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, rlpDlls, nDlls) &&
-        !DetourProcessViaHelperDllsW(lpProcessInformation->dwProcessId,
+    if ((!DetourUpdateProcessWithDll(lpProcessInformation->hProcess, rlpDlls, nDlls)) &&
+        (!DetourProcessViaHelperDllsW(lpProcessInformation->dwProcessId,
                                      nDlls,
                                      rlpDlls,
-                                     pfCreateProcessW))
+                                     pfCreateProcessW)))
     {
 
-        TerminateProcess(lpProcessInformation->hProcess, ~0u);
+        TerminateProcess(lpProcessInformation->hProcess, ~0U);
         CloseHandle(lpProcessInformation->hProcess);
         CloseHandle(lpProcessInformation->hThread);
         return FALSE;

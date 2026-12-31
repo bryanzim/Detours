@@ -8,18 +8,14 @@
 //
 #include "corruptor.h"
 
-#ifdef _WIN32
-#include <Windows.h>
-#endif
-
-ImageCorruptor::ImageCorruptor(PIMAGE_DOS_HEADER Header)
+ImageCorruptor::ImageCorruptor(PIMAGE_DOS_HEADER const Header)
 {
     m_TargetDosHeader = Header;
     m_OriginalDosHeader = *Header;
-    m_OriginalDosProtection = 0;
+    m_OriginalDosProtection = 0U;
     m_TargetNtHeaders = reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(Header) + Header->e_lfanew);
     m_OriginalNtHeaders = *m_TargetNtHeaders;
-    m_OriginalNtProtection = 0;
+    m_OriginalNtProtection = 0U;
 
     VirtualProtect(
         m_TargetDosHeader,
@@ -59,12 +55,12 @@ ImageCorruptor::~ImageCorruptor()
         &OldProtection);
 }
 
-void ImageCorruptor::ModifyDosMagic(WORD Value)
+void ImageCorruptor::ModifyDosMagic(const WORD Value)
 {
     m_TargetDosHeader->e_magic = Value;
 }
 
-void ImageCorruptor::ModifyNtSignature(ULONG Value)
+void ImageCorruptor::ModifyNtSignature(const ULONG Value)
 {
     m_TargetNtHeaders->Signature = Value;
 }

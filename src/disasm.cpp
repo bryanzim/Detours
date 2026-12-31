@@ -11,9 +11,10 @@
 #define DETOURS_INTERNAL
 #include "detours.h"
 
+#include <array>
 #include <climits>
 
-#if DETOURS_VERSION != 0x4c0c1 // 0xMAJORcMINORcPATCH
+#if DETOURS_VERSION != 0x4c0c1U // 0xMAJORcMINORcPATCH
 #error detours.h version mismatch
 #endif
 
@@ -153,12 +154,12 @@
 class CDetourDis
 {
 public:
-    CDetourDis(_Out_opt_ PBYTE* ppbTarget,
-               _Out_opt_ LONG* plExtra);
+    explicit CDetourDis(_Out_opt_ PBYTE* ppbTarget,
+                        _Out_opt_ LONG* plExtra);
 
     PBYTE CopyInstruction(PBYTE pbDst, PBYTE pbSrc);
-    static BOOL SanityCheckSystem();
-    static BOOL SetCodeModule(PBYTE pbBeg, PBYTE pbEnd, BOOL fLimitReferencesToModule);
+    [[nodiscard]] static BOOL SanityCheckSystem();
+    [[nodiscard]] static BOOL SetCodeModule(PBYTE pbBeg, PBYTE pbEnd, BOOL fLimitReferencesToModule);
 
 public:
     struct COPYENTRY;
@@ -169,18 +170,18 @@ public:
     // nFlagBits flags.
     enum
     {
-        DYNAMIC = 0x1u,
-        ADDRESS = 0x2u,
-        NOENLARGE = 0x4u,
-        RAX = 0x8u,
+        DYNAMIC = 0x1U,
+        ADDRESS = 0x2U,
+        NOENLARGE = 0x4U,
+        RAX = 0x8U,
     };
 
     // ModR/M Flags
     enum
     {
-        SIB = 0x10u,
-        RIP = 0x20u,
-        NOTSIB = 0x0fu,
+        SIB = 0x10U,
+        RIP = 0x20U,
+        NOTSIB = 0x0fU,
     };
 
     struct COPYENTRY
@@ -281,58 +282,58 @@ protected:
     PBYTE CopyVex2(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc);
     PBYTE CopyVex3(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc);
     PBYTE CopyVexCommon(BYTE m, PBYTE pbDst, PBYTE pbSrc);
-    PBYTE CopyVexEvexCommon(BYTE m, PBYTE pbDst, PBYTE pbSrc, BYTE p, BYTE fp16 = 0);
+    PBYTE CopyVexEvexCommon(BYTE m, PBYTE pbDst, PBYTE pbSrc, BYTE p, BYTE fp16 = 0U);
     PBYTE CopyEvex(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc);
     PBYTE CopyXop(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc);
     PBYTE CopyRex2(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc); // AMD64 only, Intel APX REX2
 
 protected:
-    static const COPYENTRY s_rceCopyTable[];
-    static const COPYENTRY s_rceCopyTable0F[];
-    static const BYTE s_rbModRm[256];
+    static const COPYENTRY s_rceCopyTable[256];
+    static const COPYENTRY s_rceCopyTable0F[256];
+    static const std::array<BYTE, 256> s_rbModRm;
     static PBYTE s_pbModuleBeg;
     static PBYTE s_pbModuleEnd;
     static BOOL s_fLimitReferencesToModule;
 
 protected:
-    BOOL m_bOperandOverride;
-    BOOL m_bAddressOverride;
-    BOOL m_bRaxOverride; // AMD64 only
-    BOOL m_bVex;
-    BOOL m_bEvex;
-    BOOL m_bF2;
-    BOOL m_bF3; // x86 only
-    BYTE m_nSegmentOverride;
+    BOOL m_bOperandOverride{};
+    BOOL m_bAddressOverride{};
+    BOOL m_bRaxOverride{}; // AMD64 only
+    BOOL m_bVex{};
+    BOOL m_bEvex{};
+    BOOL m_bF2{};
+    BOOL m_bF3{}; // x86 only
+    BYTE m_nSegmentOverride{};
 
-    PBYTE* m_ppbTarget;
-    LONG* m_plExtra;
+    PBYTE* m_ppbTarget{};
+    LONG* m_plExtra{};
 
-    LONG m_lScratchExtra;
-    PBYTE m_pbScratchTarget;
-    BYTE m_rbScratchDst[64]; // matches or exceeds rbCode
+    LONG m_lScratchExtra{};
+    PBYTE m_pbScratchTarget{};
+    std::array<BYTE, 64> m_rbScratchDst{}; // matches or exceeds rbCode
 };
 
 PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
-                                   _Inout_opt_ PVOID* ppDstPool,
+                                   [[maybe_unused]] _Inout_opt_ PVOID* ppDstPool,
                                    _In_ PVOID pSrc,
                                    _Out_opt_ PVOID* ppTarget,
                                    _Out_opt_ LONG* plExtra)
 {
-    UNREFERENCED_PARAMETER(ppDstPool); // x86 & x64 don't use a constant pool.
+    // x86 & x64 don't use a constant pool.
 
-    CDetourDis oDetourDisasm(reinterpret_cast<PBYTE*>(ppTarget), plExtra);
+    CDetourDis oDetourDisasm{ reinterpret_cast<PBYTE*>(ppTarget), plExtra };
     return oDetourDisasm.CopyInstruction(static_cast<PBYTE>(pDst), static_cast<PBYTE>(pSrc));
 }
 
 /////////////////////////////////////////////////////////// Disassembler Code.
 //
-CDetourDis::CDetourDis(_Out_opt_ PBYTE* ppbTarget, _Out_opt_ LONG* plExtra) : m_bOperandOverride(FALSE),
-                                                                              m_bAddressOverride(FALSE),
-                                                                              m_bRaxOverride(FALSE),
-                                                                              m_bF2(FALSE),
-                                                                              m_bF3(FALSE),
-                                                                              m_bVex(FALSE),
-                                                                              m_bEvex(FALSE)
+CDetourDis::CDetourDis(_Out_opt_ PBYTE* ppbTarget, _Out_opt_ LONG* plExtra) : m_bOperandOverride{ FALSE },
+                                                                              m_bAddressOverride{ FALSE },
+                                                                              m_bRaxOverride{ FALSE },
+                                                                              m_bVex{ FALSE },
+                                                                              m_bEvex{ FALSE },
+                                                                              m_bF2{ FALSE },
+                                                                              m_bF3{ FALSE }
 {
     m_ppbTarget = ppbTarget ? ppbTarget : &m_pbScratchTarget;
     m_plExtra = plExtra ? plExtra : &m_lScratchExtra;
@@ -346,7 +347,7 @@ PBYTE CDetourDis::CopyInstruction(PBYTE pbDst, PBYTE pbSrc)
     // Configure scratch areas if real areas are not available.
     if (nullptr == pbDst)
     {
-        pbDst = m_rbScratchDst;
+        pbDst = m_rbScratchDst.data();
     }
     if (nullptr == pbSrc)
     {
@@ -358,18 +359,18 @@ PBYTE CDetourDis::CopyInstruction(PBYTE pbDst, PBYTE pbSrc)
     // Figure out how big the instruction is, do the appropriate copy,
     // and figure out what the target of the instruction is if any.
     //
-    REFCOPYENTRY pEntry = &s_rceCopyTable[pbSrc[0]];
+    REFCOPYENTRY const pEntry{ &s_rceCopyTable[pbSrc[0]] };
     return (this->*pEntry->pfCopy)(pEntry, pbDst, pbSrc);
 }
 
 PBYTE CDetourDis::CopyBytes(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc)
 {
-    UINT nBytesFixed;
+    UINT nBytesFixed{};
 
-    const UINT nModOffset = pEntry->nModOffset;
-    const UINT nFlagBits = pEntry->nFlagBits;
-    const UINT nFixedSize = pEntry->nFixedSize;
-    const UINT nFixedSize16 = pEntry->nFixedSize16;
+    const UINT nModOffset{ pEntry->nModOffset };
+    const UINT nFlagBits{ pEntry->nFlagBits };
+    const UINT nFixedSize{ pEntry->nFixedSize };
+    const UINT nFixedSize16{ pEntry->nFixedSize16 };
 
     if (nFlagBits & ADDRESS)
     {
@@ -394,32 +395,32 @@ PBYTE CDetourDis::CopyBytes(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc)
         nBytesFixed = m_bOperandOverride ? nFixedSize16 : nFixedSize;
     }
 
-    UINT nBytes = nBytesFixed;
-    UINT nRelOffset = pEntry->nRelOffset;
-    UINT cbTarget = nBytes - nRelOffset;
+    UINT nBytes{ nBytesFixed };
+    UINT nRelOffset{ pEntry->nRelOffset };
+    UINT cbTarget{ nBytes - nRelOffset };
     if (nModOffset > 0)
     {
-        ASSERT(nRelOffset == 0);
-        const BYTE bModRm = pbSrc[nModOffset];
-        const BYTE bFlags = s_rbModRm[bModRm];
+        ASSERT(nRelOffset == 0U);
+        const BYTE bModRm{ pbSrc[nModOffset] };
+        const BYTE bFlags{ s_rbModRm[bModRm] };
 
         nBytes += bFlags & NOTSIB;
 
         if (bFlags & SIB)
         {
-            const BYTE bSib = pbSrc[nModOffset + 1];
+            const BYTE bSib{ pbSrc[nModOffset + 1] };
 
-            if ((bSib & 0x07) == 0x05)
+            if ((bSib & 0x07U) == 0x05U)
             {
-                if ((bModRm & 0xc0) == 0x00)
+                if ((bModRm & 0xc0U) == 0x00U)
                 {
                     nBytes += 4;
                 }
-                else if ((bModRm & 0xc0) == 0x40)
+                else if ((bModRm & 0xc0U) == 0x40U)
                 {
                     nBytes += 1;
                 }
-                else if ((bModRm & 0xc0) == 0x80)
+                else if ((bModRm & 0xc0U) == 0x80U)
                 {
                     nBytes += 4;
                 }
@@ -440,7 +441,7 @@ PBYTE CDetourDis::CopyBytes(REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc)
     {
         *m_ppbTarget = AdjustTarget(pbDst, pbSrc, nBytes, nRelOffset, cbTarget);
 #ifdef DETOURS_X64
-        if (pEntry->nRelOffset == 0)
+        if (pEntry->nRelOffset == 0U)
         {
             // This is a data target, not a code target, so we shouldn't return it.
             *m_ppbTarget = nullptr;
@@ -473,7 +474,7 @@ PBYTE CDetourDis::CopyBytesSegment([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE p
 
 PBYTE CDetourDis::CopyBytesRax([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc)
 { // AMD64 only
-    if (pbSrc[0] & 0x8)
+    if (pbSrc[0] & 0x8U)
     {
         m_bRaxOverride = TRUE;
     }
@@ -483,16 +484,16 @@ PBYTE CDetourDis::CopyBytesRax([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst
 PBYTE CDetourDis::CopyBytesJump([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc)
 {
 
-    PVOID pvSrcAddr = &pbSrc[1];
-    PVOID pvDstAddr = nullptr;
-    const LONG_PTR nOldOffset = static_cast<LONG_PTR>(*(signed char*&)pvSrcAddr);
-    LONG_PTR nNewOffset = 0;
+    PVOID pvSrcAddr{ &pbSrc[1] };
+    PVOID pvDstAddr{ nullptr };
+    const LONG_PTR nOldOffset{ static_cast<LONG_PTR>(*(signed char*&)pvSrcAddr) };
+    LONG_PTR nNewOffset{ 0 };
 
     *m_ppbTarget = pbSrc + 2 + nOldOffset;
 
-    if (pbSrc[0] == 0xeb)
+    if (pbSrc[0] == 0xebU)
     {
-        pbDst[0] = 0xe9;
+        pbDst[0] = 0xe9U;
         pvDstAddr = &pbDst[1];
         nNewOffset = nOldOffset - ((pbDst - pbSrc) + 3);
         *reinterpret_cast<UNALIGNED LONG*&>(pvDstAddr) = static_cast<LONG>(nNewOffset);
@@ -501,10 +502,10 @@ PBYTE CDetourDis::CopyBytesJump([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDs
         return pbSrc + 2;
     }
 
-    ASSERT(pbSrc[0] >= 0x70 && pbSrc[0] <= 0x7f);
+    ASSERT((pbSrc[0] >= 0x70U) && (pbSrc[0] <= 0x7fU));
 
-    pbDst[0] = 0x0f;
-    pbDst[1] = 0x80 | (pbSrc[0] & 0xf);
+    pbDst[0] = 0x0fU;
+    pbDst[1] = 0x80U | (pbSrc[0] & 0xfU);
     pvDstAddr = &pbDst[2];
     nNewOffset = nOldOffset - ((pbDst - pbSrc) + 4);
     *reinterpret_cast<UNALIGNED LONG*&>(pvDstAddr) = static_cast<LONG>(nNewOffset);
@@ -516,16 +517,16 @@ PBYTE CDetourDis::CopyBytesJump([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDs
 PBYTE CDetourDis::AdjustTarget(PBYTE pbDst, PBYTE pbSrc, UINT cbOp,
                                UINT cbTargetOffset, UINT cbTargetSize)
 {
-    PBYTE pbTarget = nullptr;
+    PBYTE pbTarget{ nullptr };
 #if 1 // fault injection to test test code
 #if defined(DETOURS_X64)
     using T = LONGLONG;
 #else
     using T = LONG;
 #endif
-    T nOldOffset;
-    T nNewOffset;
-    PVOID pvTargetAddr = &pbDst[cbTargetOffset];
+    T nOldOffset{};
+    T nNewOffset{};
+    PVOID pvTargetAddr{ &pbDst[cbTargetOffset] };
 
     switch (cbTargetSize)
     {
@@ -586,9 +587,9 @@ PBYTE CDetourDis::AdjustTarget(PBYTE pbDst, PBYTE pbSrc, UINT cbOp,
     // far apart, distance not encodable in 32bits. Ok.
     // At least still check the lower 32bits.
 
-    if ((pbDst >= m_rbScratchDst) && (pbDst < (sizeof(m_rbScratchDst) + m_rbScratchDst)))
+    if ((pbDst >= m_rbScratchDst.data()) && (pbDst < (m_rbScratchDst.data() + m_rbScratchDst.size())))
     {
-        ASSERT(((reinterpret_cast<std::size_t>(pbDst) + cbOp + nNewOffset) & 0xFFFFFFFF) == ((reinterpret_cast<std::size_t>(pbTarget)) & 0xFFFFFFFF));
+        ASSERT(((reinterpret_cast<std::size_t>(pbDst) + cbOp + nNewOffset) & 0xFFFFFFFFU) == ((reinterpret_cast<std::size_t>(pbTarget)) & 0xFFFFFFFFU));
     }
     else
 #endif
@@ -627,7 +628,7 @@ PBYTE CDetourDis::Copy0F78([[maybe_unused]] REFCOPYENTRY unusedEntry, PBYTE pbDs
     // insertq/extrq/78 are followed by two immediate bytes, and given mode == 11, mod/rm byte is always one byte,
     // and the 0x78 makes 4 bytes (not counting the 66/F2/F which are accounted for elsewhere)
 
-    const REFCOPYENTRY pEntry = ((m_bF2 || m_bOperandOverride) ? &extrq_insertq : &vmread);
+    const REFCOPYENTRY pEntry{ ((m_bF2 || m_bOperandOverride) ? &extrq_insertq : &vmread) };
 
     return (this->*pEntry->pfCopy)(pEntry, pbDst, pbSrc);
 }
@@ -640,7 +641,7 @@ PBYTE CDetourDis::Copy0F00([[maybe_unused]] REFCOPYENTRY unusedEntry, PBYTE pbDs
     static const COPYENTRY other = /* B8 */ ENTRY_CopyBytes2Mod;       // sldt/0 str/1 lldt/2 ltr/3 err/4 verw/5 jmpe/6 invalid/7
     static const COPYENTRY jmpe = /* B8 */ ENTRY_CopyBytes2ModDynamic; // jmpe/6 x86-on-IA64 syscalls
 
-    const REFCOPYENTRY pEntry = (((6 << 3) == ((7 << 3) & pbSrc[1])) ? &jmpe : &other);
+    const REFCOPYENTRY pEntry{ (((6 << 3) == ((7 << 3) & pbSrc[1])) ? &jmpe : &other) };
     return (this->*pEntry->pfCopy)(pEntry, pbDst, pbSrc);
 }
 
@@ -650,7 +651,7 @@ PBYTE CDetourDis::Copy0FB8([[maybe_unused]] REFCOPYENTRY unusedEntry, PBYTE pbDs
 
     static const COPYENTRY popcnt = /* B8 */ ENTRY_CopyBytes2Mod;
     static const COPYENTRY jmpe = /* B8 */ ENTRY_CopyBytes3Or5Dynamic; // jmpe x86-on-IA64 syscalls
-    const REFCOPYENTRY pEntry = m_bF3 ? &popcnt : &jmpe;
+    const REFCOPYENTRY pEntry{ m_bF3 ? &popcnt : &jmpe };
     return (this->*pEntry->pfCopy)(pEntry, pbDst, pbSrc);
 }
 
@@ -684,7 +685,7 @@ PBYTE CDetourDis::CopyF6([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYT
     // TEST BYTE /0 and /1 (both encodings are TEST per Intel SDM Vol 2A Group 3
     // and AMD APM Vol 3; /1 is an undocumented alias of /0 historically but is
     // now documented in both manuals).
-    if (0x00 == (0x30 & pbSrc[1]))
+    if (0x00U == (0x30U & pbSrc[1]))
     { // reg(bits 543) of ModR/M == 000 or 001
         static const COPYENTRY ce = /* f6 */ ENTRY_CopyBytes2Mod1;
         return (this->*ce.pfCopy)(&ce, pbDst, pbSrc);
@@ -704,7 +705,7 @@ PBYTE CDetourDis::CopyF7([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYT
 {
 
     // TEST WORD /0 and /1 (see CopyF6 for /1 rationale).
-    if (0x00 == (0x30 & pbSrc[1]))
+    if (0x00U == (0x30U & pbSrc[1]))
     { // reg(bits 543) of ModR/M == 000 or 001
         static const COPYENTRY ce = /* f7 */ ENTRY_CopyBytes2ModOperand;
         return (this->*ce.pfCopy)(&ce, pbDst, pbSrc);
@@ -731,27 +732,27 @@ PBYTE CDetourDis::CopyFF([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYT
     // invalid/7
 
     static const COPYENTRY ce = /* ff */ ENTRY_CopyBytes2Mod;
-    PBYTE pbOut = (this->*ce.pfCopy)(&ce, pbDst, pbSrc);
+    PBYTE const pbOut{ (this->*ce.pfCopy)(&ce, pbDst, pbSrc) };
 
-    const BYTE b1 = pbSrc[1];
+    const BYTE b1{ pbSrc[1] };
 
-    if ((0x15 == b1) || (0x25 == b1))
+    if ((0x15U == b1) || (0x25U == b1))
     { // CALL [], JMP []
 #ifdef DETOURS_X64
       // All segments but FS and GS are equivalent.
-        if ((m_nSegmentOverride != 0x64) && (m_nSegmentOverride != 0x65))
+        if ((m_nSegmentOverride != 0x64U) && (m_nSegmentOverride != 0x65U))
 #else
-        if ((m_nSegmentOverride == 0) || (m_nSegmentOverride == 0x2E))
+        if ((m_nSegmentOverride == 0U) || (m_nSegmentOverride == 0x2EU))
 #endif
         {
 #ifdef DETOURS_X64
-            const INT32 offset = *reinterpret_cast<UNALIGNED INT32*>(&pbSrc[2]);
-            PBYTE* ppbTarget = reinterpret_cast<PBYTE*>(pbSrc + 6 + offset);
+            const INT32 offset{ *reinterpret_cast<UNALIGNED INT32*>(&pbSrc[2]) };
+            PBYTE* ppbTarget{ reinterpret_cast<PBYTE*>(pbSrc + 6 + offset) };
 #else
-            PBYTE* ppbTarget = reinterpret_cast<PBYTE*>(static_cast<SIZE_T>(*reinterpret_cast<UNALIGNED ULONG*>(&pbSrc[2])));
+            PBYTE* ppbTarget{ reinterpret_cast<PBYTE*>(static_cast<SIZE_T>(*reinterpret_cast<UNALIGNED ULONG*>(&pbSrc[2]))) };
 #endif
-            if (s_fLimitReferencesToModule &&
-                (ppbTarget < reinterpret_cast<PVOID>(s_pbModuleBeg) || ppbTarget >= reinterpret_cast<PVOID>(s_pbModuleEnd)))
+            if ((s_fLimitReferencesToModule) &&
+                ((ppbTarget < reinterpret_cast<PVOID>(s_pbModuleBeg)) || (ppbTarget >= reinterpret_cast<PVOID>(s_pbModuleEnd))))
             {
 
                 *m_ppbTarget = static_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
@@ -767,8 +768,8 @@ PBYTE CDetourDis::CopyFF([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYT
             *m_ppbTarget = static_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
         }
     }
-    else if ((0x10 == (0x30 & b1)) || // CALL /2 or /3  --> reg(bits 543) of ModR/M == 010 or 011
-             (0x20 == (0x30 & b1)))
+    else if ((0x10U == (0x30U & b1)) || // CALL /2 or /3  --> reg(bits 543) of ModR/M == 010 or 011
+             (0x20U == (0x30U & b1)))
     { // JMP /4 or /5 --> reg(bits 543) of ModR/M == 100 or 101
         *m_ppbTarget = static_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
     }
@@ -780,9 +781,9 @@ PBYTE CDetourDis::CopyC7([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYT
 
     // C7 /7 is XBEGIN rel32 (or rel16 with 66 prefix).
     // It has a relative displacement that must be relocated like CALL/JMP.
-    if (0x38 == (0x38 & pbSrc[1]))
+    if (0x38U == (0x38U & pbSrc[1]))
     { // reg(bits 543) of ModR/M == 111
-        static const COPYENTRY ce = /* c7 /7 */ { 6, 4, 0, 2, 0, &CDetourDis::CopyBytes };
+        static const COPYENTRY ce{ /* c7 /7 */ 6, 4, 0, 2, 0, &CDetourDis::CopyBytes };
         return (this->*ce.pfCopy)(&ce, pbDst, pbSrc);
     }
     // MOV /0 r/m, imm16/32
@@ -813,7 +814,7 @@ PBYTE CDetourDis::CopyVexEvexCommon(BYTE m, PBYTE pbDst, PBYTE pbSrc, BYTE p, BY
         break;
     }
 
-    REFCOPYENTRY pEntry;
+    REFCOPYENTRY pEntry{};
 
     // see https://software.intel.com/content/www/us/en/develop/download/intel-avx512-fp16-architecture-specification.html
     // EVEX maps (with FP16 and APX mmm-bit extension):
@@ -846,7 +847,7 @@ PBYTE CDetourDis::CopyVexCommon(BYTE m, PBYTE pbDst, PBYTE pbSrc)
 // passed along efficiently in the registers they were already in.
 {
     m_bVex = TRUE;
-    const BYTE p = static_cast<BYTE>(pbSrc[-1] & 3); // p in last byte
+    const BYTE p{ static_cast<BYTE>(pbSrc[-1] & 3) }; // p in last byte
     return CopyVexEvexCommon(m, pbDst, pbSrc, p);
 }
 
@@ -856,9 +857,9 @@ PBYTE CDetourDis::CopyVex3(REFCOPYENTRY, PBYTE pbDst, PBYTE pbSrc)
 {
 #ifdef DETOURS_X86
     static const COPYENTRY ceLES = /* C4 */ ENTRY_CopyBytes2Mod;
-    if ((pbSrc[1] & 0xC0) != 0xC0)
+    if ((pbSrc[1] & 0xC0U) != 0xC0U)
     {
-        REFCOPYENTRY pEntry = &ceLES;
+        REFCOPYENTRY pEntry{ &ceLES };
         return (this->*pEntry->pfCopy)(pEntry, pbDst, pbSrc);
     }
 #endif
@@ -866,7 +867,7 @@ PBYTE CDetourDis::CopyVex3(REFCOPYENTRY, PBYTE pbDst, PBYTE pbSrc)
     pbDst[1] = pbSrc[1];
     pbDst[2] = pbSrc[2];
 #ifdef DETOURS_X64
-    m_bRaxOverride |= !!(pbSrc[2] & 0x80); // w in last byte, see CopyBytesRax
+    m_bRaxOverride |= !!(pbSrc[2] & 0x80U); // w in last byte, see CopyBytesRax
 #else
     //
     // TODO
@@ -894,7 +895,7 @@ PBYTE CDetourDis::CopyVex3(REFCOPYENTRY, PBYTE pbDst, PBYTE pbSrc)
     // VFMADD132PS xmm0, xmm1, xmm2/m128
     //
 #endif
-    return CopyVexCommon(pbSrc[1] & 0x1F, pbDst + 3, pbSrc + 3);
+    return CopyVexCommon(pbSrc[1] & 0x1FU, pbDst + 3, pbSrc + 3);
 }
 
 PBYTE CDetourDis::CopyVex2(REFCOPYENTRY, PBYTE pbDst, PBYTE pbSrc)
@@ -902,9 +903,9 @@ PBYTE CDetourDis::CopyVex2(REFCOPYENTRY, PBYTE pbDst, PBYTE pbSrc)
 {
 #ifdef DETOURS_X86
     static const COPYENTRY ceLDS = /* C5 */ ENTRY_CopyBytes2Mod;
-    if ((pbSrc[1] & 0xC0) != 0xC0)
+    if ((pbSrc[1] & 0xC0U) != 0xC0U)
     {
-        REFCOPYENTRY pEntry = &ceLDS;
+        REFCOPYENTRY pEntry{ &ceLDS };
         return (this->*pEntry->pfCopy)(pEntry, pbDst, pbSrc);
     }
 #endif
@@ -920,11 +921,11 @@ PBYTE CDetourDis::CopyEvex([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PB
     // NOTE: Intel and Wikipedia number these differently.
     // Intel says 0-2, Wikipedia says 1-3.
 
-    const BYTE p0 = pbSrc[1];
+    const BYTE p0{ pbSrc[1] };
 
 #ifdef DETOURS_X86
     static const COPYENTRY ceBound = /* 62 */ ENTRY_CopyBytes2Mod;
-    if ((p0 & 0xC0) != 0xC0)
+    if ((p0 & 0xC0U) != 0xC0U)
     {
         return CopyBytes(&ceBound, pbDst, pbSrc);
     }
@@ -932,9 +933,9 @@ PBYTE CDetourDis::CopyEvex([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PB
 
     static const COPYENTRY ceInvalid = /* 62 */ ENTRY_Invalid;
 
-    const BYTE p1 = pbSrc[2];
+    const BYTE p1{ pbSrc[2] };
 
-    if ((p1 & 0x04) != 0x04)
+    if ((p1 & 0x04U) != 0x04U)
     {
         return Invalid(&ceInvalid, pbDst, pbSrc);
     }
@@ -945,19 +946,19 @@ PBYTE CDetourDis::CopyEvex([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PB
     m_bEvex = TRUE;
 
 #ifdef DETOURS_X64
-    m_bRaxOverride |= !!(p1 & 0x80); // w
+    m_bRaxOverride |= !!(p1 & 0x80U); // w
 #endif
 
     // P0 layout: R'(7) X(6) B3(5) R'4(4) B4(3) m(2) m(1) m(0)
     // Bits [2:0] = map (1-7). Bit 3 = B4 (APX register extension, not a map bit).
     // For FP16: bit 2 extends map (MAP5=101, MAP6=110).
     // For APX:  map=4 (100) uses bit 2 as part of mmm field.
-    return CopyVexEvexCommon(p0 & 3u, pbDst + 4, pbSrc + 4, p1 & 3u, p0 & 4u);
+    return CopyVexEvexCommon(p0 & 3U, pbDst + 4, pbSrc + 4, p1 & 3U, p0 & 4U);
 }
 
 PBYTE CDetourDis::CopyXop([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PBYTE pbSrc)
 /* 3 byte AMD XOP prefix 0x8F
-byte0: 0x8F
+byte0: 0x8FU
 byte1: RXBmmmmm
 byte2: WvvvvLpp
 byte3: opcode
@@ -971,7 +972,7 @@ pp is like VEX but only instructions with 0 are defined
     static const COPYENTRY ceXop1 = /* 8F */ ENTRY_CopyBytesXop1;
     static const COPYENTRY ceXop4 = /* 8F */ ENTRY_CopyBytesXop4;
 
-    const BYTE m = static_cast<BYTE>(pbSrc[1] & 0x1F);
+    const BYTE m{ static_cast<BYTE>(pbSrc[1] & 0x1FU) };
     ASSERT(m <= 10);
     switch (m)
     {
@@ -997,9 +998,9 @@ PBYTE CDetourDis::CopyRex2([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PB
 //   W: operand size override to 64-bit (same as REX.W)
 {
 
-    const BYTE payload = pbSrc[1];
+    const BYTE payload{ pbSrc[1] };
 
-    if (payload & 0x08)
+    if (payload & 0x08U)
     { // W bit (bit 3)
         m_bRaxOverride = TRUE;
     }
@@ -1007,21 +1008,21 @@ PBYTE CDetourDis::CopyRex2([[maybe_unused]] REFCOPYENTRY pEntry, PBYTE pbDst, PB
     pbDst[0] = pbSrc[0];
     pbDst[1] = pbSrc[1];
 
-    PBYTE pbOut;
-    if (payload & 0x80)
+    PBYTE pbOut{};
+    if (payload & 0x80U)
     { // M bit (bit 7) - MAP1
-        REFCOPYENTRY pEntry2 = &s_rceCopyTable0F[pbSrc[2]];
+        REFCOPYENTRY const pEntry2{ &s_rceCopyTable0F[pbSrc[2]] };
         pbOut = (this->*pEntry2->pfCopy)(pEntry2, pbDst + 2, pbSrc + 2);
     }
     else
     { // MAP0
-        REFCOPYENTRY pEntry2 = &s_rceCopyTable[pbSrc[2]];
+        REFCOPYENTRY const pEntry2{ &s_rceCopyTable[pbSrc[2]] };
         pbOut = (this->*pEntry2->pfCopy)(pEntry2, pbDst + 2, pbSrc + 2);
     }
 
     // JMPABS: REX2 with payload=0x00 (M=0, W=0, all ext bits 0) and opcode A1.
     // This is an absolute 64-bit jump whose target is the 8-byte immediate.
-    if ((payload == 0x00) && (pbSrc[2] == 0xA1))
+    if ((payload == 0x00U) && (pbSrc[2] == 0xA1U))
     {
         *m_ppbTarget = *reinterpret_cast<UNALIGNED PBYTE*>(&pbSrc[3]);
     }
@@ -1051,7 +1052,7 @@ BOOL CDetourDis::SetCodeModule(PBYTE pbBeg, PBYTE pbEnd, BOOL fLimitReferencesTo
 
 ///////////////////////////////////////////////////////// Disassembler Tables.
 //
-const BYTE CDetourDis::s_rbModRm[256] = {
+const std::array<BYTE, 256> CDetourDis::s_rbModRm = {
     0, 0, 0, 0, SIB | 1, RIP | 4, 0, 0, 0, 0, 0, 0, SIB | 1, RIP | 4, 0, 0, // 0x
     0, 0, 0, 0, SIB | 1, RIP | 4, 0, 0, 0, 0, 0, 0, SIB | 1, RIP | 4, 0, 0, // 1x
     0, 0, 0, 0, SIB | 1, RIP | 4, 0, 0, 0, 0, 0, 0, SIB | 1, RIP | 4, 0, 0, // 2x
@@ -1070,7 +1071,7 @@ const BYTE CDetourDis::s_rbModRm[256] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0                          // Fx
 };
 
-const CDetourDis::COPYENTRY CDetourDis::s_rceCopyTable[] = {
+const CDetourDis::COPYENTRY CDetourDis::s_rceCopyTable[256] = {
     /* 00 */ ENTRY_CopyBytes2Mod, // ADD /r
     /* 01 */ ENTRY_CopyBytes2Mod, // ADD /r
     /* 02 */ ENTRY_CopyBytes2Mod, // ADD /r
@@ -1416,7 +1417,7 @@ const CDetourDis::COPYENTRY CDetourDis::s_rceCopyTable[] = {
     /* FF */ ENTRY_CopyFF,            // CALL/2
 };
 
-const CDetourDis::COPYENTRY CDetourDis::s_rceCopyTable0F[] = {
+const CDetourDis::COPYENTRY CDetourDis::s_rceCopyTable0F[256] = {
 #ifdef DETOURS_X86
     /* 00 */ ENTRY_Copy0F00, // sldt/0 str/1 lldt/2 ltr/3 err/4 verw/5 jmpe/6/dynamic invalid/7
 #else
@@ -1723,201 +1724,201 @@ BOOL CDetourDis::SanityCheckSystem()
 
 #if defined(_IA64_) != defined(DETOURS_IA64_OFFLINE_LIBRARY)
 // Compile DETOUR_IA64_BUNDLE for native IA64 or cross, but not both -- we get duplicates otherwise.
-const DETOUR_IA64_BUNDLE::DETOUR_IA64_METADATA DETOUR_IA64_BUNDLE::s_rceCopyTable[33] = {
+const DETOUR_IA64_BUNDLE::DETOUR_IA64_METADATA DETOUR_IA64_BUNDLE::s_rceCopyTable[33]{
     {
-     0x00,
+     0x00U,
      M_UNIT,
      I_UNIT,
      I_UNIT,
      },
     {
-     0x01,
+     0x01U,
      M_UNIT,
      I_UNIT,
      I_UNIT,
      },
     {
-     0x02,
+     0x02U,
      M_UNIT,
      I_UNIT,
      I_UNIT,
      },
     {
-     0x03,
+     0x03U,
      M_UNIT,
      I_UNIT,
      I_UNIT,
      },
     {
-     0x04,
+     0x04U,
      M_UNIT,
      L_UNIT,
      X_UNIT,
      },
     {
-     0x05,
+     0x05U,
      M_UNIT,
      L_UNIT,
      X_UNIT,
      },
     {
-     0x06,
+     0x06U,
      0,
      0,
      0,
      },
     {
-     0x07,
+     0x07U,
      0,
      0,
      0,
      },
     {
-     0x08,
+     0x08U,
      M_UNIT,
      M_UNIT,
      I_UNIT,
      },
     {
-     0x09,
+     0x09U,
      M_UNIT,
      M_UNIT,
      I_UNIT,
      },
     {
-     0x0a,
+     0x0aU,
      M_UNIT,
      M_UNIT,
      I_UNIT,
      },
     {
-     0x0b,
+     0x0bU,
      M_UNIT,
      M_UNIT,
      I_UNIT,
      },
     {
-     0x0c,
+     0x0cU,
      M_UNIT,
      F_UNIT,
      I_UNIT,
      },
     {
-     0x0d,
+     0x0dU,
      M_UNIT,
      F_UNIT,
      I_UNIT,
      },
     {
-     0x0e,
+     0x0eU,
      M_UNIT,
      M_UNIT,
      F_UNIT,
      },
     {
-     0x0f,
+     0x0fU,
      M_UNIT,
      M_UNIT,
      F_UNIT,
      },
     {
-     0x10,
+     0x10U,
      M_UNIT,
      I_UNIT,
      B_UNIT,
      },
     {
-     0x11,
+     0x11U,
      M_UNIT,
      I_UNIT,
      B_UNIT,
      },
     {
-     0x12,
+     0x12U,
      M_UNIT,
      B_UNIT,
      B_UNIT,
      },
     {
-     0x13,
+     0x13U,
      M_UNIT,
      B_UNIT,
      B_UNIT,
      },
     {
-     0x14,
+     0x14U,
      0,
      0,
      0,
      },
     {
-     0x15,
+     0x15U,
      0,
      0,
      0,
      },
     {
-     0x16,
+     0x16U,
      B_UNIT,
      B_UNIT,
      B_UNIT,
      },
     {
-     0x17,
+     0x17U,
      B_UNIT,
      B_UNIT,
      B_UNIT,
      },
     {
-     0x18,
+     0x18U,
      M_UNIT,
      M_UNIT,
      B_UNIT,
      },
     {
-     0x19,
+     0x19U,
      M_UNIT,
      M_UNIT,
      B_UNIT,
      },
     {
-     0x1a,
+     0x1aU,
      0,
      0,
      0,
      },
     {
-     0x1b,
+     0x1bU,
      0,
      0,
      0,
      },
     {
-     0x1c,
-     M_UNIT,
-     F_UNIT,
-     B_UNIT,
-     },
-    {
-     0x1d,
+     0x1cU,
      M_UNIT,
      F_UNIT,
      B_UNIT,
      },
     {
-     0x1e,
+     0x1dU,
+     M_UNIT,
+     F_UNIT,
+     B_UNIT,
+     },
+    {
+     0x1eU,
      0,
      0,
      0,
      },
     {
-     0x1f,
+     0x1fU,
      0,
      0,
      0,
      },
     {
-     0x00,
+     0x00U,
      0,
      0,
      0,
@@ -1938,22 +1939,22 @@ const DETOUR_IA64_BUNDLE::DETOUR_IA64_METADATA DETOUR_IA64_BUNDLE::s_rceCopyTabl
 // f000 0000 0000 0000 0000 0000 0000 0000 : Two  [127..124]
 BYTE DETOUR_IA64_BUNDLE::GetTemplate() const
 {
-    return (data[0] & 0x1f);
+    return (data[0] & 0x1fU);
 }
 
 BYTE DETOUR_IA64_BUNDLE::GetInst0() const
 {
-    return ((data[5] & 0x3c) >> 2);
+    return ((data[5] & 0x3cU) >> 2);
 }
 
 BYTE DETOUR_IA64_BUNDLE::GetInst1() const
 {
-    return ((data[10] & 0x78) >> 3);
+    return ((data[10] & 0x78U) >> 3);
 }
 
 BYTE DETOUR_IA64_BUNDLE::GetInst2() const
 {
-    return ((data[15] & 0xf0) >> 4);
+    return ((data[15] & 0xf0U) >> 4);
 }
 
 BYTE DETOUR_IA64_BUNDLE::GetUnit(BYTE slot) const
@@ -1968,38 +1969,38 @@ BYTE DETOUR_IA64_BUNDLE::GetUnit(BYTE slot) const
         return GetUnit2();
     }
     __debugbreak();
-    return 0;
+    return 0U;
 }
 
 BYTE DETOUR_IA64_BUNDLE::GetUnit0() const
 {
-    return s_rceCopyTable[data[0] & 0x1f].nUnit0;
+    return s_rceCopyTable[data[0] & 0x1fU].nUnit0;
 }
 
 BYTE DETOUR_IA64_BUNDLE::GetUnit1() const
 {
-    return s_rceCopyTable[data[0] & 0x1f].nUnit1;
+    return s_rceCopyTable[data[0] & 0x1fU].nUnit1;
 }
 
 BYTE DETOUR_IA64_BUNDLE::GetUnit2() const
 {
-    return s_rceCopyTable[data[0] & 0x1f].nUnit2;
+    return s_rceCopyTable[data[0] & 0x1fU].nUnit2;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetData0() const
 {
-    return (((wide[0] & 0x000003ffffffffe0) >> 5));
+    return (((wide[0] & 0x000003ffffffffe0ULL) >> 5));
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetData1() const
 {
-    return (((wide[0] & 0xffffc00000000000) >> 46) |
-            ((wide[1] & 0x000000000007ffff) << 18));
+    return (((wide[0] & 0xffffc00000000000ULL) >> 46) |
+            ((wide[1] & 0x000000000007ffffU) << 18));
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetData2() const
 {
-    return (((wide[1] & 0x0fffffffff800000) >> 23));
+    return (((wide[1] & 0x0fffffffff800000ULL) >> 23));
 }
 
 VOID DETOUR_IA64_BUNDLE::SetInst(BYTE slot, BYTE nInst)
@@ -2021,17 +2022,17 @@ VOID DETOUR_IA64_BUNDLE::SetInst(BYTE slot, BYTE nInst)
 
 VOID DETOUR_IA64_BUNDLE::SetInst0(BYTE nInst)
 {
-    data[5] = (data[5] & ~0x3c) | ((nInst << 2) & 0x3c);
+    data[5] = (data[5] & ~0x3cU) | ((nInst << 2) & 0x3cU);
 }
 
 VOID DETOUR_IA64_BUNDLE::SetInst1(BYTE nInst)
 {
-    data[10] = (data[10] & ~0x78) | ((nInst << 3) & 0x78);
+    data[10] = (data[10] & ~0x78U) | ((nInst << 3) & 0x78U);
 }
 
 VOID DETOUR_IA64_BUNDLE::SetInst2(BYTE nInst)
 {
-    data[15] = (data[15] & ~0xf0) | ((nInst << 4) & 0xf0);
+    data[15] = (data[15] & ~0xf0U) | ((nInst << 4) & 0xf0U);
 }
 
 VOID DETOUR_IA64_BUNDLE::SetData(BYTE slot, UINT64 nData)
@@ -2053,18 +2054,18 @@ VOID DETOUR_IA64_BUNDLE::SetData(BYTE slot, UINT64 nData)
 
 VOID DETOUR_IA64_BUNDLE::SetData0(UINT64 nData)
 {
-    wide[0] = (wide[0] & ~0x000003ffffffffe0) | ((nData << 5) & 0x000003ffffffffe0);
+    wide[0] = (wide[0] & ~0x000003ffffffffe0ULL) | ((nData << 5) & 0x000003ffffffffe0ULL);
 }
 
 VOID DETOUR_IA64_BUNDLE::SetData1(UINT64 nData)
 {
-    wide[0] = (wide[0] & ~0xffffc00000000000) | ((nData << 46) & 0xffffc00000000000);
-    wide[1] = (wide[1] & ~0x000000000007ffff) | ((nData >> 18) & 0x000000000007ffff);
+    wide[0] = (wide[0] & ~0xffffc00000000000ULL) | ((nData << 46) & 0xffffc00000000000ULL);
+    wide[1] = (wide[1] & ~0x000000000007ffffU) | ((nData >> 18) & 0x000000000007ffffU);
 }
 
 VOID DETOUR_IA64_BUNDLE::SetData2(UINT64 nData)
 {
-    wide[1] = (wide[1] & ~0x0fffffffff800000) | ((nData << 23) & 0x0fffffffff800000);
+    wide[1] = (wide[1] & ~0x0fffffffff800000ULL) | ((nData << 23) & 0x0fffffffff800000ULL);
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetInstruction(BYTE slot) const
@@ -2079,7 +2080,7 @@ UINT64 DETOUR_IA64_BUNDLE::GetInstruction(BYTE slot) const
         return GetInstruction2();
     }
     __debugbreak();
-    return 0;
+    return 0U;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetInstruction0() const
@@ -2091,8 +2092,8 @@ UINT64 DETOUR_IA64_BUNDLE::GetInstruction0() const
 UINT64 DETOUR_IA64_BUNDLE::GetInstruction1() const
 {
     // 64-46 bits from wide[0] and the rest from wide[1].
-    const UINT count0 = 64 - DETOUR_IA64_INSTRUCTION1_OFFSET;
-    const UINT count1 = DETOUR_IA64_INSTRUCTION_SIZE - count0;
+    const UINT count0{ 64 - DETOUR_IA64_INSTRUCTION1_OFFSET };
+    const UINT count1{ DETOUR_IA64_INSTRUCTION_SIZE - count0 };
     return GetBits(wide[0], DETOUR_IA64_INSTRUCTION1_OFFSET, count0) | (GetBits(wide[1], 0, count1) << count0);
 }
 
@@ -2126,10 +2127,10 @@ void DETOUR_IA64_BUNDLE::SetInstruction0(UINT64 instruction)
 
 void DETOUR_IA64_BUNDLE::SetInstruction1(UINT64 instruction)
 {
-    const UINT count0 = 64 - DETOUR_IA64_INSTRUCTION1_OFFSET;
-    const UINT count1 = DETOUR_IA64_INSTRUCTION_SIZE - count0;
-    const UINT64 wide0 = SetBits(wide[0], DETOUR_IA64_INSTRUCTION1_OFFSET, count0, instruction);
-    const UINT64 wide1 = SetBits(wide[1], 0, count1, instruction >> count0);
+    const UINT count0{ 64 - DETOUR_IA64_INSTRUCTION1_OFFSET };
+    const UINT count1{ DETOUR_IA64_INSTRUCTION_SIZE - count0 };
+    const UINT64 wide0{ SetBits(wide[0], DETOUR_IA64_INSTRUCTION1_OFFSET, count0, instruction) };
+    const UINT64 wide1{ SetBits(wide[1], 0, count1, instruction >> count0) };
     wide[0] = wide0;
     wide[1] = wide1;
 }
@@ -2143,110 +2144,112 @@ void DETOUR_IA64_BUNDLE::SetInstruction2(UINT64 instruction)
 UINT64 DETOUR_IA64_BUNDLE::SignExtend(UINT64 Value, UINT64 Offset)
 // This definition is from the IA64 manual.
 {
-    if ((Value & ((static_cast<UINT64>(1)) << (Offset - 1))) == 0)
+    if ((Value & ((static_cast<UINT64>(1U)) << (Offset - 1U))) == 0U)
+    {
         return Value;
-    const UINT64 new_value = Value | ((~static_cast<UINT64>(0)) << Offset);
+    }
+    const UINT64 new_value{ Value | ((~static_cast<UINT64>(0)) << Offset) };
     return new_value;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetBits(UINT64 Value, UINT64 Offset, UINT64 Count)
 {
-    const UINT64 new_value = (Value >> Offset) & ~(~(static_cast<UINT64>(0)) << Count);
+    const UINT64 new_value{ (Value >> Offset) & ~(~(static_cast<UINT64>(0)) << Count) };
     return new_value;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::SetBits(UINT64 Value, UINT64 Offset, UINT64 Count, UINT64 Field)
 {
-    const UINT64 mask = (~((~static_cast<UINT64>(0)) << Count)) << Offset;
-    const UINT64 new_value = (Value & ~mask) | ((Field << Offset) & mask);
+    const UINT64 mask{ (~((~static_cast<UINT64>(0)) << Count)) << Offset };
+    const UINT64 new_value{ (Value & ~mask) | ((Field << Offset) & mask) };
     return new_value;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetOpcode(UINT64 instruction)
 // Get 4bit primary opcode.
 {
-    const UINT64 opcode = GetBits(instruction, DETOUR_IA64_INSTRUCTION_SIZE - 4, 4);
+    const UINT64 opcode{ GetBits(instruction, DETOUR_IA64_INSTRUCTION_SIZE - 4, 4) };
     return opcode;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetX(UINT64 instruction)
 // Get 1bit opcode extension.
 {
-    const UINT64 x = GetBits(instruction, 33, 1);
+    const UINT64 x{ GetBits(instruction, 33, 1) };
     return x;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetX3(UINT64 instruction)
 // Get 3bit opcode extension.
 {
-    const UINT64 x3 = GetBits(instruction, 33, 3);
+    const UINT64 x3{ GetBits(instruction, 33, 3) };
     return x3;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetX6(UINT64 instruction)
 // Get 6bit opcode extension.
 {
-    const UINT64 x6 = GetBits(instruction, 27, 6);
+    const UINT64 x6{ GetBits(instruction, 27, 6) };
     return x6;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetImm7a(UINT64 instruction)
 {
-    const UINT64 imm7a = GetBits(instruction, 6, 7);
+    const UINT64 imm7a{ GetBits(instruction, 6, 7) };
     return imm7a;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::SetImm7a(UINT64 instruction, UINT64 imm7a)
 {
-    const UINT64 new_instruction = SetBits(instruction, 6, 7, imm7a);
+    const UINT64 new_instruction{ SetBits(instruction, 6, 7, imm7a) };
     return new_instruction;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetImm13c(UINT64 instruction)
 {
-    const UINT64 imm13c = GetBits(instruction, 20, 13);
+    const UINT64 imm13c{ GetBits(instruction, 20, 13) };
     return imm13c;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::SetImm13c(UINT64 instruction, UINT64 imm13c)
 {
-    const UINT64 new_instruction = SetBits(instruction, 20, 13, imm13c);
+    const UINT64 new_instruction{ SetBits(instruction, 20, 13, imm13c) };
     return new_instruction;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetSignBit(UINT64 instruction)
 {
-    const UINT64 signBit = GetBits(instruction, 36, 1);
+    const UINT64 signBit{ GetBits(instruction, 36, 1) };
     return signBit;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::SetSignBit(UINT64 instruction, UINT64 signBit)
 {
-    const UINT64 new_instruction = SetBits(instruction, 36, 1, signBit);
+    const UINT64 new_instruction{ SetBits(instruction, 36, 1, signBit) };
     return new_instruction;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetImm20a(UINT64 instruction)
 {
-    const UINT64 imm20a = GetBits(instruction, 6, 20);
+    const UINT64 imm20a{ GetBits(instruction, 6, 20) };
     return imm20a;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::SetImm20a(UINT64 instruction, UINT64 imm20a)
 {
-    const UINT64 new_instruction = SetBits(instruction, 6, 20, imm20a);
+    const UINT64 new_instruction{ SetBits(instruction, 6, 20, imm20a) };
     return new_instruction;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetImm20b(UINT64 instruction)
 {
-    const UINT64 imm20b = GetBits(instruction, 13, 20);
+    const UINT64 imm20b{ GetBits(instruction, 13, 20) };
     return imm20b;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::SetImm20b(UINT64 instruction, UINT64 imm20b)
 {
-    const UINT64 new_instruction = SetBits(instruction, 13, 20, imm20b);
+    const UINT64 new_instruction{ SetBits(instruction, 13, 20, imm20b) };
     return new_instruction;
 }
 
@@ -2275,16 +2278,16 @@ bool DETOUR_IA64_BUNDLE::RelocateInstruction(_Inout_ DETOUR_IA64_BUNDLE* pDst,
     Branch prediction hints are not relocated.
 */
 {
-    const UINT64 instruction = GetInstruction(slot);
-    const UINT64 opcode = GetOpcode(instruction);
-    const std::size_t dest = reinterpret_cast<std::size_t>(pDst);
-    const std::size_t extra = reinterpret_cast<std::size_t>(pBundleExtra);
+    const UINT64 instruction{ GetInstruction(slot) };
+    const UINT64 opcode{ GetOpcode(instruction) };
+    const std::size_t dest{ reinterpret_cast<std::size_t>(pDst) };
+    const std::size_t extra{ reinterpret_cast<std::size_t>(pBundleExtra) };
 
     switch (GetUnit(slot))
     {
     case F_UNIT:
         // F14 fchkf
-        if ((opcode == 0) && (GetX(instruction) == 0) && (GetX6(instruction) == 8))
+        if ((opcode == 0U) && (GetX(instruction) == 0U) && (GetX6(instruction) == 8))
         {
             goto imm20a;
         }
@@ -2295,7 +2298,7 @@ bool DETOUR_IA64_BUNDLE::RelocateInstruction(_Inout_ DETOUR_IA64_BUNDLE* pDst,
         // M21 x3 == 3 floating point chk.s
         if (opcode == 1)
         {
-            const UINT64 x3 = GetX3(instruction);
+            const UINT64 x3{ GetX3(instruction) };
             if ((x3 == 1) || (x3 == 3))
             {
                 goto imm13_7;
@@ -2306,9 +2309,9 @@ bool DETOUR_IA64_BUNDLE::RelocateInstruction(_Inout_ DETOUR_IA64_BUNDLE* pDst,
         // M22 x3 == 5 integer chk.a.clr
         // M23 x3 == 6 floating point chk.a.nc
         // M23 x3 == 7 floating point chk.a.clr
-        if (opcode == 0)
+        if (opcode == 0U)
         {
-            const UINT64 x3 = GetX3(instruction);
+            const UINT64 x3{ GetX3(instruction) };
             if ((x3 == 4) || (x3 == 5) || (x3 == 6) || (x3 == 7))
             {
                 goto imm20b;
@@ -2317,7 +2320,7 @@ bool DETOUR_IA64_BUNDLE::RelocateInstruction(_Inout_ DETOUR_IA64_BUNDLE* pDst,
         return false;
     case I_UNIT:
         // I20
-        if ((opcode == 0) && (GetX3(instruction) == 1))
+        if ((opcode == 0U) && (GetX3(instruction) == 1))
         { // chk.s.i
             goto imm13_7;
         }
@@ -2334,8 +2337,8 @@ bool DETOUR_IA64_BUNDLE::RelocateInstruction(_Inout_ DETOUR_IA64_BUNDLE* pDst,
     }
     return false;
 
-    UINT64 imm;
-    UINT64 new_instruction;
+    UINT64 imm{};
+    UINT64 new_instruction{};
 
 imm13_7:
     imm = SignExtend((GetSignBit(instruction) << 20) | (GetImm13c(instruction) << 7) | GetImm7a(instruction), 21) << 4;
@@ -2368,8 +2371,8 @@ UINT DETOUR_IA64_BUNDLE::RelocateBundle(_Inout_ DETOUR_IA64_BUNDLE* pDst,
     Return how many extra bytes are required to relocate the bundle.
 */
 {
-    UINT nExtraBytes = 0;
-    for (BYTE slot = 0; slot < DETOUR_IA64_INSTRUCTIONS_PER_BUNDLE; ++slot)
+    UINT nExtraBytes{ 0U };
+    for (BYTE slot{ 0U }; slot < DETOUR_IA64_INSTRUCTIONS_PER_BUNDLE; ++slot)
     {
         if (!RelocateInstruction(pDst, slot, pBundleExtra))
         {
@@ -2387,44 +2390,44 @@ BOOL DETOUR_IA64_BUNDLE::IsBrl() const
     // c000 0070 0000 0000 0000 00 01 00 00 00 05 : brl.sptk.few
     // c8ff fff0 007f fff0 ffff 00 01 00 00 00 05 : brl.sptk.few
     // c000 0048 0000 0000 0001 00 00 00 00 00 05 : brl.sptk.many
-    return (((wide[0] & 0x000000000000001e) == 0x0000000000000004) && // 4 or 5.
-            ((wide[1] & 0xe000000000000000) == 0xc000000000000000));  // c or d.
+    return (((wide[0] & 0x000000000000001eU) == 0x0000000000000004U) && // 4 or 5.
+            ((wide[1] & 0xe000000000000000ULL) == 0xc000000000000000ULL));  // c or d.
 }
 
 VOID DETOUR_IA64_BUNDLE::SetBrl()
 {
-    wide[0] = 0x0000000100000005; // few
+    wide[0] = 0x0000000100000005ULL; // few
     // wide[0] = 0x0000000180000005; // many
-    wide[1] = 0xc000000800000000;
+    wide[1] = 0xc000000800000000ULL;
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetBrlImm() const
 {
     return (
         //          0x0000000000fffff0
-        ((wide[1] & 0x00fffff000000000) >> 32) | // all 20 bits of imm20b.
+        ((wide[1] & 0x00fffff000000000ULL) >> 32) | // all 20 bits of imm20b.
         //          0x000000ffff000000
-        ((wide[0] & 0xffff000000000000) >> 24) | // bottom 16 bits of imm39.
+        ((wide[0] & 0xffff000000000000ULL) >> 24) | // bottom 16 bits of imm39.
         //          0x7fffff0000000000
-        ((wide[1] & 0x00000000007fffff) << 40) | // top 23 bits of imm39.
+        ((wide[1] & 0x00000000007fffffU) << 40) | // top 23 bits of imm39.
         //          0x8000000000000000
-        ((wide[1] & 0x0800000000000000) << 4) // single bit of i.
+        ((wide[1] & 0x0800000000000000ULL) << 4) // single bit of i.
     );
 }
 
 VOID DETOUR_IA64_BUNDLE::SetBrlImm(UINT64 imm)
 {
-    wide[0] = ((wide[0] & ~0xffff000000000000) |
+    wide[0] = ((wide[0] & ~0xffff000000000000ULL) |
                //      0xffff000000000000
-               ((imm & 0x000000ffff000000) << 24) // bottom 16 bits of imm39.
+               ((imm & 0x000000ffff000000ULL) << 24) // bottom 16 bits of imm39.
     );
-    wide[1] = ((wide[1] & ~0x08fffff0007fffff) |
+    wide[1] = ((wide[1] & ~0x08fffff0007fffffULL) |
                //      0x00fffff000000000
-               ((imm & 0x0000000000fffff0) << 32) | // all 20 bits of imm20b.
+               ((imm & 0x0000000000fffff0U) << 32) | // all 20 bits of imm20b.
                //      0x00000000007fffff
-               ((imm & 0x7fffff0000000000) >> 40) | // top 23 bits of imm39.
+               ((imm & 0x7fffff0000000000ULL) >> 40) | // top 23 bits of imm39.
                //      0x0800000000000000
-               ((imm & 0x8000000000000000) >> 4) // single bit of i.
+               ((imm & 0x8000000000000000ULL) >> 4) // single bit of i.
     );
 }
 
@@ -2435,14 +2438,14 @@ UINT64 DETOUR_IA64_BUNDLE::GetBrlTarget() const
 
 VOID DETOUR_IA64_BUNDLE::SetBrl(UINT64 target)
 {
-    UINT64 imm = target - reinterpret_cast<UINT64>(this);
+    UINT64 imm{ target - reinterpret_cast<UINT64>(this) };
     SetBrl();
     SetBrlImm(imm);
 }
 
 VOID DETOUR_IA64_BUNDLE::SetBrlTarget(UINT64 target)
 {
-    UINT64 imm = target - reinterpret_cast<UINT64>(this);
+    UINT64 imm{ target - reinterpret_cast<UINT64>(this) };
     SetBrlImm(imm);
 }
 
@@ -2451,51 +2454,51 @@ BOOL DETOUR_IA64_BUNDLE::IsMovlGp() const
     // f.e. d.c. b.a. 9.8. 7.6. 5.4. 3.2. 1.0.
     // 6fff f7f0 207f ffff ffff c001 0000 0004
     // 6000 0000 2000 0000 0000 0001 0000 0004
-    return (((wide[0] & 0x00003ffffffffffe) == 0x0000000100000004) &&
-            ((wide[1] & 0xf000080fff800000) == 0x6000000020000000));
+    return (((wide[0] & 0x00003ffffffffffeULL) == 0x0000000100000004ULL) &&
+            ((wide[1] & 0xf000080fff800000ULL) == 0x6000000020000000ULL));
 }
 
 UINT64 DETOUR_IA64_BUNDLE::GetMovlGp() const
 {
-    UINT64 raw = (
+    UINT64 raw{ (
         //          0x0000000000000070
-        ((wide[1] & 0x000007f000000000) >> 36) |
+        ((wide[1] & 0x000007f000000000ULL) >> 36) |
         //          0x000000000000ff80
-        ((wide[1] & 0x07fc000000000000) >> 43) |
+        ((wide[1] & 0x07fc000000000000ULL) >> 43) |
         //          0x00000000001f0000
-        ((wide[1] & 0x0003e00000000000) >> 29) |
+        ((wide[1] & 0x0003e00000000000ULL) >> 29) |
         //          0x0000000000200000
-        ((wide[1] & 0x0000100000000000) >> 23) |
+        ((wide[1] & 0x0000100000000000ULL) >> 23) |
         //          0x000000ffffc00000
-        ((wide[0] & 0xffffc00000000000) >> 24) |
+        ((wide[0] & 0xffffc00000000000ULL) >> 24) |
         //          0x7fffff0000000000
-        ((wide[1] & 0x00000000007fffff) << 40) |
+        ((wide[1] & 0x00000000007fffffU) << 40) |
         //          0x8000000000000000
-        ((wide[1] & 0x0800000000000000) << 4));
+        ((wide[1] & 0x0800000000000000ULL) << 4)) };
 
     return static_cast<INT64>(raw);
 }
 
 VOID DETOUR_IA64_BUNDLE::SetMovlGp(UINT64 gp)
 {
-    const UINT64 raw = gp;
+    const UINT64 raw{ gp };
 
-    wide[0] = (0x0000000100000005 |
+    wide[0] = (0x0000000100000005ULL |
                //      0xffffc00000000000
-               ((raw & 0x000000ffffc00000) << 24));
-    wide[1] = (0x6000000020000000 |
+               ((raw & 0x000000ffffc00000ULL) << 24));
+    wide[1] = (0x6000000020000000ULL |
                //      0x0000070000000000
-               ((raw & 0x0000000000000070) << 36) |
+               ((raw & 0x0000000000000070U) << 36) |
                //      0x07fc000000000000
-               ((raw & 0x000000000000ff80) << 43) |
+               ((raw & 0x000000000000ff80U) << 43) |
                //      0x0003e00000000000
-               ((raw & 0x00000000001f0000) << 29) |
+               ((raw & 0x00000000001f0000U) << 29) |
                //      0x0000100000000000
-               ((raw & 0x0000000000200000) << 23) |
+               ((raw & 0x0000000000200000U) << 23) |
                //      0x00000000007fffff
-               ((raw & 0x7fffff0000000000) >> 40) |
+               ((raw & 0x7fffff0000000000ULL) >> 40) |
                //      0x0800000000000000
-               ((raw & 0x8000000000000000) >> 4));
+               ((raw & 0x8000000000000000ULL) >> 4));
 }
 
 UINT DETOUR_IA64_BUNDLE::Copy(_Out_ DETOUR_IA64_BUNDLE* pDst,
@@ -2509,9 +2512,9 @@ UINT DETOUR_IA64_BUNDLE::Copy(_Out_ DETOUR_IA64_BUNDLE* pDst,
 
     // Relocate if necessary.
 
-    UINT nExtraBytes = RelocateBundle(pDst, pBundleExtra);
+    UINT nExtraBytes{ RelocateBundle(pDst, pBundleExtra) };
 
-    if ((GetUnit1() == L_UNIT) && IsBrl())
+    if ((GetUnit1() == L_UNIT) && (IsBrl()))
     {
         pDst->SetBrlTarget(GetBrlTarget());
     }
@@ -2527,7 +2530,7 @@ BOOL DETOUR_IA64_BUNDLE::SetNop(BYTE slot)
     case M_UNIT:
     case F_UNIT:
         SetInst(slot, 0);
-        SetData(slot, 0x8000000);
+        SetData(slot, 0x8000000U);
         return true;
     case B_UNIT:
         SetInst(slot, 2);
@@ -2555,7 +2558,7 @@ BOOL DETOUR_IA64_BUNDLE::SetNop2()
 
 VOID DETOUR_IA64_BUNDLE::SetStop()
 {
-    data[0] |= 0x01;
+    data[0] |= 0x01U;
 }
 
 #endif // DETOURS_IA64
@@ -2566,10 +2569,10 @@ PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
                                    _Out_opt_ PVOID* ppTarget,
                                    _Out_opt_ LONG* plExtra)
 {
-    LONG nExtra;
-    DETOUR_IA64_BUNDLE bExtra;
-    DETOUR_IA64_BUNDLE* pbSrc = reinterpret_cast<DETOUR_IA64_BUNDLE*>(pSrc);
-    DETOUR_IA64_BUNDLE* pbDst = pDst ? reinterpret_cast<DETOUR_IA64_BUNDLE*>(pDst) : &bExtra;
+    LONG nExtra{};
+    DETOUR_IA64_BUNDLE bExtra{};
+    DETOUR_IA64_BUNDLE* pbSrc{ reinterpret_cast<DETOUR_IA64_BUNDLE*>(pSrc) };
+    DETOUR_IA64_BUNDLE* pbDst{ pDst ? reinterpret_cast<DETOUR_IA64_BUNDLE*>(pDst) : &bExtra };
 
     plExtra = plExtra ? plExtra : &nExtra;
     *plExtra = 0;
@@ -2600,13 +2603,13 @@ PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
 #define c_PC 15        // The register number for the Program Counter
 #define c_LR 14        // The register number for the Link Register
 #define c_SP 13        // The register number for the Stack Pointer
-#define c_NOP 0xbf00   // A nop instruction
-#define c_BREAK 0xdefe // A nop instruction
+#define c_NOP 0xbf00U   // A nop instruction
+#define c_BREAK 0xdefeU // A nop instruction
 
 class CDetourDis
 {
 public:
-    CDetourDis();
+    explicit CDetourDis();
 
     PBYTE CopyInstruction(PBYTE pDst,
                           PBYTE* ppDstPool,
@@ -2619,8 +2622,8 @@ public:
 
     struct COPYENTRY
     {
-        USHORT nOpcode;
-        COPYFUNC pfCopy;
+        USHORT nOpcode{};
+        COPYFUNC pfCopy{};
     };
 
     using REFCOPYENTRY = const COPYENTRY*;
@@ -2867,7 +2870,7 @@ protected:
 
     PBYTE Align4(PBYTE pValue)
     {
-        return reinterpret_cast<PBYTE>((reinterpret_cast<std::size_t>(pValue)) & ~static_cast<ULONG>(3u));
+        return reinterpret_cast<PBYTE>((reinterpret_cast<std::size_t>(pValue)) & ~static_cast<ULONG>(3U));
     }
 
     PBYTE CalculateTarget(PBYTE pSource, LONG delta)
@@ -2882,42 +2885,42 @@ protected:
 
     BYTE EmitAdd32(PUSHORT& pDstInst, BYTE op1Reg, BYTE op2Reg, BYTE dstReg, BYTE shiftAmount)
     {
-        Shift& shift = reinterpret_cast<Shift&>((shiftAmount));
-        const BYTE shiftType = 0x00; // LSL
-        Add32 add = { op2Reg, shiftType, shift.Imm2, dstReg, shift.Imm3,
-                      0x0, op1Reg, 0x0, 0x758 };
+        Shift& shift{ reinterpret_cast<Shift&>((shiftAmount)) };
+        const BYTE shiftType{ 0x00U }; // LSL
+        Add32 add{ op2Reg, shiftType, shift.Imm2, dstReg, shift.Imm3,
+                      0x0U, op1Reg, 0x0U, 0x758U };
         return EmitLongInstruction(pDstInst, reinterpret_cast<ULONG&>(add));
     }
 
     BYTE EmitLogicalShiftLeft32(PUSHORT& pDstInst, BYTE srcReg, BYTE dstReg, BYTE shiftAmount)
     {
-        Shift& shift = reinterpret_cast<Shift&>((shiftAmount));
-        LogicalShiftLeft32 shiftLeft = { srcReg, 0x00, shift.Imm2, dstReg, shift.Imm3, 0x1E,
-                                         0x00, 0x752 };
+        Shift& shift{ reinterpret_cast<Shift&>((shiftAmount)) };
+        LogicalShiftLeft32 shiftLeft{ srcReg, 0x00U, shift.Imm2, dstReg, shift.Imm3, 0x1EU,
+                                         0x00U, 0x752U };
         return EmitLongInstruction(pDstInst, reinterpret_cast<ULONG&>(shiftLeft));
     }
 
     BYTE EmitStoreImmediate12(PUSHORT& pDstInst, BYTE srcReg, BYTE baseReg, USHORT offset)
     {
-        StoreImmediate12 store = { offset, srcReg, baseReg, 0xF8C };
+        StoreImmediate12 store{ offset, srcReg, baseReg, 0xF8CU };
         return EmitLongInstruction(pDstInst, reinterpret_cast<ULONG&>(store));
     }
 
 protected:
-    PBYTE m_pbTarget;
-    PBYTE m_pbPool;
-    LONG m_lExtra;
+    PBYTE m_pbTarget{};
+    PBYTE m_pbPool{};
+    LONG m_lExtra{};
 
-    BYTE m_rbScratchDst[64]; // matches or exceeds rbCode
+    std::array<BYTE, 64> m_rbScratchDst{}; // matches or exceeds rbCode
 
     static const COPYENTRY s_rceCopyTable[33];
 };
 
 LONG CDetourDis::DecodeBranch5(ULONG opcode)
 {
-    Branch5& branch = reinterpret_cast<Branch5&>((opcode));
+    Branch5& branch{ reinterpret_cast<Branch5&>((opcode)) };
 
-    Branch5Target target;
+    Branch5Target target{};
     ZeroMemory(&target, sizeof(target));
     target.Imm5 = branch.Imm5;
     target.I = branch.I;
@@ -2931,11 +2934,11 @@ USHORT CDetourDis::EncodeBranch5(ULONG originalOpCode, LONG delta)
     // Too large for a 5 bit branch (5 bit branches can be up to 7 bits due to I and the trailing 0)
     if ((delta < 0) || (delta > 0x7F))
     {
-        return 0;
+        return 0U;
     }
 
-    Branch5& branch = reinterpret_cast<Branch5&>((originalOpCode));
-    Branch5Target& target = reinterpret_cast<Branch5Target&>((delta));
+    Branch5& branch{ reinterpret_cast<Branch5&>((originalOpCode)) };
+    Branch5Target& target{ reinterpret_cast<Branch5Target&>((delta)) };
 
     branch.Imm5 = target.Imm5;
     branch.I = target.I;
@@ -2945,9 +2948,9 @@ USHORT CDetourDis::EncodeBranch5(ULONG originalOpCode, LONG delta)
 
 LONG CDetourDis::DecodeBranch8(ULONG opcode)
 {
-    Branch8& branch = reinterpret_cast<Branch8&>((opcode));
+    Branch8& branch{ reinterpret_cast<Branch8&>((opcode)) };
 
-    Branch8Target target;
+    Branch8Target target{};
     ZeroMemory(&target, sizeof(target));
     target.Imm8 = branch.Imm8;
 
@@ -2960,11 +2963,11 @@ USHORT CDetourDis::EncodeBranch8(ULONG originalOpCode, LONG delta)
     // Too large for 8 bit branch (8 bit branches can be up to 9 bits due to the trailing 0)
     if ((delta < (-static_cast<int>(0x100))) || (delta > 0xFF))
     {
-        return 0;
+        return 0U;
     }
 
-    Branch8& branch = reinterpret_cast<Branch8&>((originalOpCode));
-    Branch8Target& target = reinterpret_cast<Branch8Target&>((delta));
+    Branch8& branch{ reinterpret_cast<Branch8&>((originalOpCode)) };
+    Branch8Target& target{ reinterpret_cast<Branch8Target&>((delta)) };
 
     branch.Imm8 = target.Imm8;
 
@@ -2973,9 +2976,9 @@ USHORT CDetourDis::EncodeBranch8(ULONG originalOpCode, LONG delta)
 
 LONG CDetourDis::DecodeBranch11(ULONG opcode)
 {
-    Branch11& branch = reinterpret_cast<Branch11&>((opcode));
+    Branch11& branch{ reinterpret_cast<Branch11&>((opcode)) };
 
-    Branch11Target target;
+    Branch11Target target{};
     ZeroMemory(&target, sizeof(target));
     target.Imm11 = branch.Imm11;
 
@@ -2988,11 +2991,11 @@ USHORT CDetourDis::EncodeBranch11(ULONG originalOpCode, LONG delta)
     // Too large for an 11 bit branch (11 bit branches can be up to 12 bits due to the trailing 0)
     if ((delta < (-static_cast<int>(0x800))) || (delta > 0x7FF))
     {
-        return 0;
+        return 0U;
     }
 
-    Branch11& branch = reinterpret_cast<Branch11&>((originalOpCode));
-    Branch11Target& target = reinterpret_cast<Branch11Target&>((delta));
+    Branch11& branch{ reinterpret_cast<Branch11&>((originalOpCode)) };
+    Branch11Target& target{ reinterpret_cast<Branch11Target&>((delta)) };
 
     branch.Imm11 = target.Imm11;
 
@@ -3001,8 +3004,8 @@ USHORT CDetourDis::EncodeBranch11(ULONG originalOpCode, LONG delta)
 
 BYTE CDetourDis::EmitBranch11(PUSHORT& pDest, LONG relativeAddress)
 {
-    Branch11Target& target = reinterpret_cast<Branch11Target&>((relativeAddress));
-    Branch11 branch11 = { target.Imm11, 0x1C };
+    Branch11Target& target{ reinterpret_cast<Branch11Target&>((relativeAddress)) };
+    Branch11 branch11{ target.Imm11, 0x1CU };
 
     *pDest++ = reinterpret_cast<USHORT&>(branch11);
     return sizeof(USHORT);
@@ -3010,9 +3013,9 @@ BYTE CDetourDis::EmitBranch11(PUSHORT& pDest, LONG relativeAddress)
 
 LONG CDetourDis::DecodeBranch20(ULONG opcode)
 {
-    Branch20& branch = reinterpret_cast<Branch20&>((opcode));
+    Branch20& branch{ reinterpret_cast<Branch20&>((opcode)) };
 
-    Branch20Target target;
+    Branch20Target target{};
     ZeroMemory(&target, sizeof(target));
     target.Imm11 = branch.Imm11;
     target.Imm6 = branch.Imm6;
@@ -3034,11 +3037,11 @@ ULONG CDetourDis::EncodeBranch20(ULONG originalOpCode, LONG delta)
     // Too large for 20 bit branch (20 bit branches can be up to 21 bits due to the trailing 0)
     if ((delta < (-static_cast<int>(0x100000))) || (delta > 0xFFFFF))
     {
-        return 0;
+        return 0U;
     }
 
-    Branch20& branch = reinterpret_cast<Branch20&>((originalOpCode));
-    Branch20Target& target = reinterpret_cast<Branch20Target&>((delta));
+    Branch20& branch{ reinterpret_cast<Branch20&>((originalOpCode)) };
+    Branch20Target& target{ reinterpret_cast<Branch20Target&>((delta)) };
 
     branch.Imm11 = target.Imm11;
     branch.Imm6 = target.Imm6;
@@ -3051,9 +3054,9 @@ ULONG CDetourDis::EncodeBranch20(ULONG originalOpCode, LONG delta)
 
 LONG CDetourDis::DecodeBranch24(ULONG opcode, BOOL& fLink)
 {
-    Branch24& branch = reinterpret_cast<Branch24&>((opcode));
+    Branch24& branch{ reinterpret_cast<Branch24&>((opcode)) };
 
-    Branch24Target target;
+    Branch24Target target{};
     ZeroMemory(&target, sizeof(target));
     target.Imm11 = branch.Imm11;
     target.Imm10 = branch.Imm10;
@@ -3076,11 +3079,11 @@ ULONG CDetourDis::EncodeBranch24(ULONG originalOpCode, LONG delta, BOOL fLink)
     // Too large for 24 bit branch (24 bit branches can be up to 25 bits due to the trailing 0)
     if ((delta < static_cast<int>(0xFF000000)) || (delta > static_cast<int>(0xFFFFFF)))
     {
-        return 0;
+        return 0U;
     }
 
-    Branch24& branch = reinterpret_cast<Branch24&>((originalOpCode));
-    Branch24Target& target = reinterpret_cast<Branch24Target&>((delta));
+    Branch24& branch{ reinterpret_cast<Branch24&>((originalOpCode)) };
+    Branch24Target& target{ reinterpret_cast<Branch24Target&>((delta)) };
 
     branch.Imm11 = target.Imm11;
     branch.Imm10 = target.Imm10;
@@ -3094,9 +3097,9 @@ ULONG CDetourDis::EncodeBranch24(ULONG originalOpCode, LONG delta, BOOL fLink)
 
 LONG CDetourDis::DecodeLiteralLoad8(ULONG instruction)
 {
-    LiteralLoad8& load = reinterpret_cast<LiteralLoad8&>((instruction));
+    LiteralLoad8& load{ reinterpret_cast<LiteralLoad8&>((instruction)) };
 
-    LiteralLoad8Target target;
+    LiteralLoad8Target target{};
     ZeroMemory(&target, sizeof(target));
     target.Imm8 = load.Imm8;
 
@@ -3107,20 +3110,20 @@ BYTE CDetourDis::EmitLiteralLoad8(PUSHORT& pDest, BYTE targetRegister, PBYTE pLi
 {
     // Note: We add 2 (which gets rounded down) because literals must be 32-bit
     //       aligned, but the ldr can be 16-bit aligned.
-    LONG newDelta = CalculateNewDelta(reinterpret_cast<PBYTE>(pLiteral) + 2, reinterpret_cast<PBYTE>(pDest));
-    LONG relative = ((newDelta > 0 ? newDelta : -newDelta) & 0x3FF);
+    LONG newDelta{ CalculateNewDelta(reinterpret_cast<PBYTE>(pLiteral) + 2, reinterpret_cast<PBYTE>(pDest)) };
+    LONG relative{ ((newDelta > 0 ? newDelta : -newDelta) & 0x3FFU) };
 
-    LiteralLoad8Target& target = reinterpret_cast<LiteralLoad8Target&>((relative));
-    LiteralLoad8 load = { target.Imm8, targetRegister, 0x9 };
+    LiteralLoad8Target& target{ reinterpret_cast<LiteralLoad8Target&>((relative)) };
+    LiteralLoad8 load{ target.Imm8, targetRegister, 0x9U };
 
     return EmitShortInstruction(pDest, reinterpret_cast<USHORT&>(load));
 }
 
 LONG CDetourDis::DecodeLiteralLoad12(ULONG instruction)
 {
-    LiteralLoad12& load = reinterpret_cast<LiteralLoad12&>((instruction));
+    LiteralLoad12& load{ reinterpret_cast<LiteralLoad12&>((instruction)) };
 
-    LiteralLoad12Target target;
+    LiteralLoad12Target target{};
     ZeroMemory(&target, sizeof(target));
     target.Imm12 = load.Imm12;
 
@@ -3131,25 +3134,25 @@ BYTE CDetourDis::EmitLiteralLoad12(PUSHORT& pDest, BYTE targetRegister, PBYTE pL
 {
     // Note: We add 2 (which gets rounded down) because literals must be 32-bit
     //       aligned, but the ldr can be 16-bit aligned.
-    LONG newDelta = CalculateNewDelta(reinterpret_cast<PBYTE>(pLiteral) + 2, reinterpret_cast<PBYTE>(pDest));
-    LONG relative = ((newDelta > 0 ? newDelta : -newDelta) & 0xFFF);
+    LONG newDelta{ CalculateNewDelta(reinterpret_cast<PBYTE>(pLiteral) + 2, reinterpret_cast<PBYTE>(pDest)) };
+    LONG relative{ ((newDelta > 0 ? newDelta : -newDelta) & 0xFFFU) };
 
-    LiteralLoad12Target& target = reinterpret_cast<LiteralLoad12Target&>((relative));
+    LiteralLoad12Target& target{ reinterpret_cast<LiteralLoad12Target&>((relative)) };
     target.Imm12 -= target.Imm12 & 3;
-    LiteralLoad12 load = { target.Imm12, targetRegister, 0x5F, static_cast<DWORD>(newDelta > 0), 0xF8 };
+    LiteralLoad12 load{ target.Imm12, targetRegister, 0x5FU, static_cast<DWORD>(newDelta > 0), 0xF8U };
 
     return EmitLongInstruction(pDest, reinterpret_cast<ULONG&>(load));
 }
 
 BYTE CDetourDis::EmitImmediateRegisterLoad32(PUSHORT& pDest, BYTE reg)
 {
-    ImmediateRegisterLoad32 load = { 0, reg, reg, 0xF8D };
+    ImmediateRegisterLoad32 load{ 0, reg, reg, 0xF8DU };
     return EmitLongInstruction(pDest, reinterpret_cast<ULONG&>(load));
 }
 
 BYTE CDetourDis::EmitImmediateRegisterLoad16(PUSHORT& pDest, BYTE reg)
 {
-    ImmediateRegisterLoad16 load = { reg, reg, 0x680 >> 2 };
+    ImmediateRegisterLoad16 load{ reg, reg, 0x680U >> 2 };
     return EmitShortInstruction(pDest, reinterpret_cast<USHORT&>(load));
 }
 
@@ -3158,7 +3161,7 @@ BYTE CDetourDis::EmitLongLiteralLoad(PUSHORT& pDest, BYTE targetRegister, PVOID 
     *--(reinterpret_cast<PULONG&>(m_pbPool)) = static_cast<ULONG>(reinterpret_cast<std::size_t>(pTarget));
 
     // ldr rn, target.
-    BYTE size = EmitLiteralLoad12(pDest, targetRegister, m_pbPool);
+    BYTE size{ EmitLiteralLoad12(pDest, targetRegister, m_pbPool) };
 
     // This only makes sense if targetRegister != PC;
     // otherwise, we would have branched with the previous instruction anyway
@@ -3181,7 +3184,7 @@ BYTE CDetourDis::EmitLongLiteralLoad(PUSHORT& pDest, BYTE targetRegister, PVOID 
 BYTE CDetourDis::EmitLongBranch(PUSHORT& pDest, PVOID pTarget)
 {
     // Emit a long literal load into PC
-    BYTE size = EmitLongLiteralLoad(pDest, c_PC, DETOURS_PBYTE_TO_PFUNC(pTarget));
+    BYTE size{ EmitLongLiteralLoad(pDest, c_PC, DETOURS_PBYTE_TO_PFUNC(pTarget)) };
     return size;
 }
 
@@ -3199,22 +3202,22 @@ BYTE CDetourDis::PureCopy32(BYTE* pSource, BYTE* pDest)
 
 USHORT CDetourDis::CalculateExtra(BYTE sourceLength, BYTE* pDestStart, BYTE* pDestEnd)
 {
-    ULONG destinationLength = static_cast<ULONG>(pDestEnd - pDestStart);
+    ULONG destinationLength{ static_cast<ULONG>(pDestEnd - pDestStart) };
     return static_cast<USHORT>((destinationLength > sourceLength) ? (destinationLength - sourceLength) : 0);
 }
 
 BYTE CDetourDis::CopyMiscellaneous16(BYTE* pSource, BYTE* pDest)
 {
-    USHORT instruction = *reinterpret_cast<PUSHORT>(pSource);
+    USHORT instruction{ *reinterpret_cast<PUSHORT>(pSource) };
 
     // Compare and branch imm5 (CBZ, CBNZ)
-    if ((instruction & 0x100) && !(instruction & 0x400))
+    if ((instruction & 0x100U) && (!(instruction & 0x400U)))
     { // (1011x0x1xxxxxxxx)
-        LONG oldDelta = DecodeBranch5(instruction);
-        PBYTE pTarget = CalculateTarget(pSource, oldDelta);
+        LONG oldDelta{ DecodeBranch5(instruction) };
+        PBYTE pTarget{ CalculateTarget(pSource, oldDelta) };
         m_pbTarget = pTarget;
 
-        LONG newDelta = CalculateNewDelta(pTarget, pDest);
+        LONG newDelta{ CalculateNewDelta(pTarget, pDest) };
         instruction = EncodeBranch5(instruction, newDelta);
 
         if (instruction)
@@ -3236,18 +3239,18 @@ BYTE CDetourDis::CopyMiscellaneous16(BYTE* pSource, BYTE* pDest)
         //
 
         // Store where we will be writing our conditional branch, and move past it so we can emit a long branch
-        PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
-        PUSHORT pConditionalBranchInstruction = ++pDstInst;
+        PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
+        PUSHORT pConditionalBranchInstruction{ ++pDstInst };
 
         // Emit the long branch instruction
-        BYTE longBranchSize = EmitLongBranch(pDstInst, pTarget);
+        BYTE longBranchSize{ EmitLongBranch(pDstInst, pTarget) };
 
         // Invert the CBZ/CBNZ instruction to move past our 'long branch' if the inverse comparison succeeds
         // Write the CBZ/CBNZ instruction *before* the long branch we emitted above
         // This had to be done out of order, since the size of a long branch can vary due to alignment restrictions
         instruction = EncodeBranch5(*reinterpret_cast<PUSHORT>(pSource), longBranchSize - c_PCAdjust + sizeof(USHORT));
-        Branch5& branch = reinterpret_cast<Branch5&>((instruction));
-        branch.OpCode = (branch.OpCode & 0x02) ? 0x2C : 0x2E; // Invert the CBZ/CBNZ comparison
+        Branch5& branch{ reinterpret_cast<Branch5&>((instruction)) };
+        branch.OpCode = (branch.OpCode & 0x02U) ? 0x2CU : 0x2EU; // Invert the CBZ/CBNZ comparison
         *pConditionalBranchInstruction = instruction;
 
         // Compute the extra space needed for the branch sequence
@@ -3256,7 +3259,7 @@ BYTE CDetourDis::CopyMiscellaneous16(BYTE* pSource, BYTE* pDest)
     }
 
     // If-Then Instruction (IT)
-    if ((instruction >> 8 == 0xBF) && (instruction & 0xF))
+    if ((instruction >> 8 == 0xBFU) && (instruction & 0xFU))
     { //(10111111xxxx(mask != 0b0000))
         // ToDo: Implement IT handler
         ASSERT(false);
@@ -3269,17 +3272,17 @@ BYTE CDetourDis::CopyMiscellaneous16(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::CopyConditionalBranchOrOther16(BYTE* pSource, BYTE* pDest)
 {
-    USHORT instruction = *reinterpret_cast<PUSHORT>(pSource);
+    USHORT instruction{ *reinterpret_cast<PUSHORT>(pSource) };
 
     // Could be a conditional branch, an Undefined instruction or a Service System Call
     // Only the former needs special logic
-    if ((instruction & 0xE00) != 0xE00)
+    if ((instruction & 0xE00U) != 0xE00U)
     { // 1101(!=111x)xxxxxxxx
-        LONG oldDelta = DecodeBranch8(instruction);
-        PBYTE pTarget = CalculateTarget(pSource, oldDelta);
+        LONG oldDelta{ DecodeBranch8(instruction) };
+        PBYTE pTarget{ CalculateTarget(pSource, oldDelta) };
         m_pbTarget = pTarget;
 
-        LONG newDelta = CalculateNewDelta(pTarget, pDest);
+        LONG newDelta{ CalculateNewDelta(pTarget, pDest) };
         instruction = EncodeBranch8(instruction, newDelta);
         if (instruction)
         {
@@ -3301,20 +3304,20 @@ BYTE CDetourDis::CopyConditionalBranchOrOther16(BYTE* pSource, BYTE* pDest)
         //
 
         // First, reuse the existing conditional branch to, if successful, branch down to a 'long branch' that we will emit below
-        USHORT newInstruction = EncodeBranch8(*reinterpret_cast<PUSHORT>(pSource), 0); // Due to the size of c_PCAdjust a zero-length branch moves 4 bytes forward, past the following unconditional branch
+        USHORT newInstruction{ EncodeBranch8(*reinterpret_cast<PUSHORT>(pSource), 0) }; // Due to the size of c_PCAdjust a zero-length branch moves 4 bytes forward, past the following unconditional branch
         ASSERT(newInstruction);
-        PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
+        PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
         *pDstInst++ = newInstruction;
 
         // Next, prepare to insert an unconditional branch that will be hit if the condition above is not met.  This branch will branch over the following 'long branch'
         // We can't actually encode this branch yet though, because 'long branches' can vary in size
-        PUSHORT pUnconditionalBranchInstruction = ++pDstInst;
+        PUSHORT pUnconditionalBranchInstruction{ ++pDstInst };
 
         // Then, emit a 'long branch' that will be hit if the original condition is met
-        BYTE longBranchSize = EmitLongBranch(pDstInst, pTarget);
+        BYTE longBranchSize{ EmitLongBranch(pDstInst, pTarget) };
 
         // Finally, encode and emit the unconditional branch that will be used to branch past the 'long branch' if the initial condition was not met
-        Branch11 branch11 = { 0x00, 0x1C };
+        Branch11 branch11{ 0x00U, 0x1CU };
         newInstruction = EncodeBranch11(*reinterpret_cast<DWORD*>((&branch11)), longBranchSize - c_PCAdjust + sizeof(USHORT));
         ASSERT(newInstruction);
         *pUnconditionalBranchInstruction = newInstruction;
@@ -3329,13 +3332,13 @@ BYTE CDetourDis::CopyConditionalBranchOrOther16(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::CopyUnConditionalBranch16(BYTE* pSource, BYTE* pDest)
 {
-    ULONG instruction = *reinterpret_cast<PUSHORT>(pSource);
+    ULONG instruction{ *reinterpret_cast<PUSHORT>(pSource) };
 
-    LONG oldDelta = DecodeBranch11(instruction);
-    PBYTE pTarget = CalculateTarget(pSource, oldDelta);
+    LONG oldDelta{ DecodeBranch11(instruction) };
+    PBYTE pTarget{ CalculateTarget(pSource, oldDelta) };
     m_pbTarget = pTarget;
 
-    LONG newDelta = CalculateNewDelta(pTarget, pDest);
+    LONG newDelta{ CalculateNewDelta(pTarget, pDest) };
     instruction = EncodeBranch11(instruction, newDelta);
     if (instruction)
     {
@@ -3345,8 +3348,8 @@ BYTE CDetourDis::CopyUnConditionalBranch16(BYTE* pSource, BYTE* pDest)
     }
 
     // If that fails, re-encode as 32-bit
-    PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
-    instruction = EncodeBranch24(0xf0009000, newDelta, FALSE);
+    PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
+    instruction = EncodeBranch24(0xf0009000U, newDelta, FALSE);
     if (instruction)
     {
         // Copy both bytes of the instruction
@@ -3376,18 +3379,18 @@ BYTE CDetourDis::CopyUnConditionalBranch16(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::CopyLiteralLoad16(BYTE* pSource, BYTE* pDest)
 {
-    PBYTE pStart = pDest;
-    USHORT instruction = *reinterpret_cast<PUSHORT>(pSource);
+    PBYTE pStart{ pDest };
+    USHORT instruction{ *reinterpret_cast<PUSHORT>(pSource) };
 
-    LONG oldDelta = DecodeLiteralLoad8(instruction);
-    PBYTE pTarget = CalculateTarget(Align4(pSource), oldDelta);
+    LONG oldDelta{ DecodeLiteralLoad8(instruction) };
+    PBYTE pTarget{ CalculateTarget(Align4(pSource), oldDelta) };
 
     // Re-encode as a 'long literal load'
     // For example, ldr r0, [PC + 1E0] (0x905B4) becomes:
     //
     // 001df72c f85f0008 ldr         r0,=0x905B4
     // 001df730 f8d00000 ldr.w       r0,[r0]
-    LiteralLoad8& load8 = reinterpret_cast<LiteralLoad8&>((instruction));
+    LiteralLoad8& load8{ reinterpret_cast<LiteralLoad8&>((instruction)) };
     EmitLongLiteralLoad(reinterpret_cast<PUSHORT&>(pDest), load8.Register, pTarget);
 
     m_lExtra = static_cast<LONG>(pDest - pStart - sizeof(USHORT));
@@ -3396,10 +3399,10 @@ BYTE CDetourDis::CopyLiteralLoad16(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::CopyBranchExchangeOrDataProcessing16(BYTE* pSource, BYTE* pDest)
 {
-    ULONG instruction = *reinterpret_cast<PUSHORT>(pSource);
+    ULONG instruction{ *reinterpret_cast<PUSHORT>(pSource) };
 
     // BX
-    if ((instruction & 0xff80) == 0x4700)
+    if ((instruction & 0xff80U) == 0x4700U)
     {
         // The target is stored in a register
         m_pbTarget = reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
@@ -3412,124 +3415,124 @@ BYTE CDetourDis::CopyBranchExchangeOrDataProcessing16(BYTE* pSource, BYTE* pDest
 const CDetourDis::COPYENTRY CDetourDis::s_rceCopyTable[33] = {
     // Shift by immediate, move register
     // ToDo: Not handling moves from PC
-    /* 0b00000 */ { 0x00,                           &CDetourDis::PureCopy16 },
+    /* 0b00000 */ { 0x00U,                           &CDetourDis::PureCopy16 },
     /* 0b00001 */
-    { 0x01,                           &CDetourDis::PureCopy16 },
+    { 0x01U,                           &CDetourDis::PureCopy16 },
     /* 0b00010 */
-    { 0x02,                           &CDetourDis::PureCopy16 },
+    { 0x02U,                           &CDetourDis::PureCopy16 },
 
     // Add/subtract register
     // Add/subtract immediate
     /* 0b00011 */
-    { 0x03,                           &CDetourDis::PureCopy16 },
+    { 0x03U,                           &CDetourDis::PureCopy16 },
 
     // Add/subtract/compare/move immediate
     /* 0b00100 */
-    { 0x04,                           &CDetourDis::PureCopy16 },
+    { 0x04U,                           &CDetourDis::PureCopy16 },
     /* 0b00101 */
-    { 0x05,                           &CDetourDis::PureCopy16 },
+    { 0x05U,                           &CDetourDis::PureCopy16 },
     /* 0b00110 */
-    { 0x06,                           &CDetourDis::PureCopy16 },
+    { 0x06U,                           &CDetourDis::PureCopy16 },
     /* 0b00111 */
-    { 0x07,                           &CDetourDis::PureCopy16 },
+    { 0x07U,                           &CDetourDis::PureCopy16 },
 
     // Data-processing register
     // Special data processing
     // Branch/exchange instruction set
     /* 0b01000 */
-    { 0x08, &CDetourDis::CopyBranchExchangeOrDataProcessing16 },
+    { 0x08U, &CDetourDis::CopyBranchExchangeOrDataProcessing16 },
 
     // Load from literal pool
     /* 0b01001 */
-    { 0x09,                    &CDetourDis::CopyLiteralLoad16 },
+    { 0x09U,                    &CDetourDis::CopyLiteralLoad16 },
 
     // Load/store register offset
     /* 0b01010 */
-    { 0x0a,                           &CDetourDis::PureCopy16 },
+    { 0x0aU,                           &CDetourDis::PureCopy16 },
     /* 0b01011 */
-    { 0x0b,                           &CDetourDis::PureCopy16 },
+    { 0x0bU,                           &CDetourDis::PureCopy16 },
 
     //  Load/store word/byte immediate offset.
     /* 0b01100 */
-    { 0x0c,                           &CDetourDis::PureCopy16 },
+    { 0x0cU,                           &CDetourDis::PureCopy16 },
     /* 0b01101 */
-    { 0x0d,                           &CDetourDis::PureCopy16 },
+    { 0x0dU,                           &CDetourDis::PureCopy16 },
     /* 0b01110 */
-    { 0x0e,                           &CDetourDis::PureCopy16 },
+    { 0x0eU,                           &CDetourDis::PureCopy16 },
     /* 0b01111 */
-    { 0x0f,                           &CDetourDis::PureCopy16 },
+    { 0x0fU,                           &CDetourDis::PureCopy16 },
 
     //  Load/store halfword immediate offset.
     /* 0b10000 */
-    { 0x10,                           &CDetourDis::PureCopy16 },
+    { 0x10U,                           &CDetourDis::PureCopy16 },
     /* 0b10001 */
-    { 0x11,                           &CDetourDis::PureCopy16 },
+    { 0x11U,                           &CDetourDis::PureCopy16 },
 
     // Load from or store to stack
     /* 0b10010 */
-    { 0x12,                           &CDetourDis::PureCopy16 },
+    { 0x12U,                           &CDetourDis::PureCopy16 },
     /* 0b10011 */
-    { 0x13,                           &CDetourDis::PureCopy16 },
+    { 0x13U,                           &CDetourDis::PureCopy16 },
 
     // Add to SP or PC
     /* 0b10100 */
-    { 0x14,                           &CDetourDis::PureCopy16 },
+    { 0x14U,                           &CDetourDis::PureCopy16 },
     //   ToDo: Is ADR (T1) blitt-able?
     //     It adds a value to PC and stores the result in a register.
     //     Does this count as a 'target' for detours?
     /* 0b10101 */
-    { 0x15,                           &CDetourDis::PureCopy16 },
+    { 0x15U,                           &CDetourDis::PureCopy16 },
 
     // Miscellaneous
     /* 0b10110 */
-    { 0x16,                  &CDetourDis::CopyMiscellaneous16 },
+    { 0x16U,                  &CDetourDis::CopyMiscellaneous16 },
     /* 0b10111 */
-    { 0x17,                  &CDetourDis::CopyMiscellaneous16 },
+    { 0x17U,                  &CDetourDis::CopyMiscellaneous16 },
 
     // Load/store multiple
     /* 0b11000 */
-    { 0x18,                           &CDetourDis::PureCopy16 },
+    { 0x18U,                           &CDetourDis::PureCopy16 },
     /* 0b11001 */
-    { 0x19,                           &CDetourDis::PureCopy16 },
+    { 0x19U,                           &CDetourDis::PureCopy16 },
     //   ToDo: Are we sure these are all safe?
     //     LDMIA, for example, can include an 'embedded' branch.
     //     Does this count as a 'target' for detours?
 
     // Conditional branch
     /* 0b11010 */
-    { 0x1a,       &CDetourDis::CopyConditionalBranchOrOther16 },
+    { 0x1aU,       &CDetourDis::CopyConditionalBranchOrOther16 },
 
     // Conditional branch
     // Undefined instruction
     // Service (system) call
     /* 0b11011 */
-    { 0x1b,       &CDetourDis::CopyConditionalBranchOrOther16 },
+    { 0x1bU,       &CDetourDis::CopyConditionalBranchOrOther16 },
 
     // Unconditional branch
     /* 0b11100 */
-    { 0x1c,            &CDetourDis::CopyUnConditionalBranch16 },
+    { 0x1cU,            &CDetourDis::CopyUnConditionalBranch16 },
 
     // 32-bit instruction
     /* 0b11101 */
-    { 0x1d,                          &CDetourDis::BeginCopy32 },
+    { 0x1dU,                          &CDetourDis::BeginCopy32 },
     /* 0b11110 */
-    { 0x1e,                          &CDetourDis::BeginCopy32 },
+    { 0x1eU,                          &CDetourDis::BeginCopy32 },
     /* 0b11111 */
-    { 0x1f,                          &CDetourDis::BeginCopy32 },
+    { 0x1fU,                          &CDetourDis::BeginCopy32 },
     {    0,                                           nullptr }
 };
 
 BYTE CDetourDis::CopyBranch24(BYTE* pSource, BYTE* pDest)
 {
-    ULONG instruction = GetLongInstruction(pSource);
-    BOOL fLink;
-    LONG oldDelta = DecodeBranch24(instruction, fLink);
-    PBYTE pTarget = CalculateTarget(pSource, oldDelta);
+    ULONG instruction{ GetLongInstruction(pSource) };
+    BOOL fLink{};
+    LONG oldDelta{ DecodeBranch24(instruction, fLink) };
+    PBYTE pTarget{ CalculateTarget(pSource, oldDelta) };
     m_pbTarget = pTarget;
 
     // Re-encode as 32-bit
-    PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
-    LONG newDelta = CalculateNewDelta(pTarget, pDest);
+    PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
+    LONG newDelta{ CalculateNewDelta(pTarget, pDest) };
     instruction = EncodeBranch24(instruction, newDelta, fLink);
     if (instruction)
     {
@@ -3548,16 +3551,16 @@ BYTE CDetourDis::CopyBranch24(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::CopyBranchOrMiscellaneous32(BYTE* pSource, BYTE* pDest)
 {
-    ULONG instruction = GetLongInstruction(pSource);
-    if ((instruction & 0xf800d000) == 0xf0008000)
+    ULONG instruction{ GetLongInstruction(pSource) };
+    if ((instruction & 0xf800d000U) == 0xf0008000U)
     { // B<c>.W <label>
-        LONG oldDelta = DecodeBranch20(instruction);
-        PBYTE pTarget = CalculateTarget(pSource, oldDelta);
+        LONG oldDelta{ DecodeBranch20(instruction) };
+        PBYTE pTarget{ CalculateTarget(pSource, oldDelta) };
         m_pbTarget = pTarget;
 
         // Re-encode as 32-bit
-        PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
-        LONG newDelta = CalculateNewDelta(pTarget, pDest);
+        PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
+        LONG newDelta{ CalculateNewDelta(pTarget, pDest) };
         instruction = EncodeBranch20(instruction, newDelta);
         if (instruction)
         {
@@ -3590,14 +3593,14 @@ BYTE CDetourDis::CopyBranchOrMiscellaneous32(BYTE* pSource, BYTE* pDest)
         // the following 'long branch'
         // We can't actually encode this branch yet though, because
         // 'long branches' can vary in size
-        PUSHORT pUnconditionalBranchInstruction = ++pDstInst;
+        PUSHORT pUnconditionalBranchInstruction{ ++pDstInst };
 
         // Then, emit a 'long branch' that will be hit if the original condition is met
-        BYTE longBranchSize = EmitLongBranch(pDstInst, pTarget);
+        BYTE longBranchSize{ EmitLongBranch(pDstInst, pTarget) };
 
         // Finally, encode and emit the unconditional branch that will be used
         // to branch past the 'long branch' if the initial condition was not met
-        Branch11 branch11 = { 0x00, 0x1C };
+        Branch11 branch11{ 0x00U, 0x1CU };
         instruction = EncodeBranch11(*reinterpret_cast<DWORD*>((&branch11)), longBranchSize - c_PCAdjust + sizeof(USHORT));
         ASSERT(instruction);
         *pUnconditionalBranchInstruction = static_cast<USHORT>(instruction);
@@ -3607,20 +3610,20 @@ BYTE CDetourDis::CopyBranchOrMiscellaneous32(BYTE* pSource, BYTE* pDest)
         return sizeof(DWORD); // The source instruction was 32 bits
     }
 
-    if ((instruction & 0xf800d000) == 0xf0009000)
+    if ((instruction & 0xf800d000U) == 0xf0009000U)
     { // B.W <label>
         // B <label>  11110xxxxxxxxxxx10xxxxxxxxxxxxxx
         return CopyBranch24(pSource, pDest);
     }
 
-    if ((instruction & 0xf800d000) == 0xf000d000)
+    if ((instruction & 0xf800d000U) == 0xf000d000U)
     { // BL.W <label>
         // B <label>  11110xxxxxxxxxxx10xxxxxxxxxxxxxx
 
-        PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
-        BOOL fLink;
-        LONG oldDelta = DecodeBranch24(instruction, fLink);
-        PBYTE pTarget = CalculateTarget(pSource, oldDelta);
+        PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
+        BOOL fLink{};
+        LONG oldDelta{ DecodeBranch24(instruction, fLink) };
+        PBYTE pTarget{ CalculateTarget(pSource, oldDelta) };
         m_pbTarget = pTarget;
 
         *--(reinterpret_cast<PULONG&>(m_pbPool)) = static_cast<ULONG>(reinterpret_cast<std::size_t>(DETOURS_PBYTE_TO_PFUNC(pTarget)));
@@ -3628,21 +3631,21 @@ BYTE CDetourDis::CopyBranchOrMiscellaneous32(BYTE* pSource, BYTE* pDest)
         // ldr lr, target.
         EmitLiteralLoad12(pDstInst, c_LR, m_pbPool);
         // blx lr
-        EmitShortInstruction(pDstInst, 0x47f0);
+        EmitShortInstruction(pDstInst, 0x47f0U);
 
         // Compute the extra space needed for the instruction
         m_lExtra = CalculateExtra(sizeof(DWORD), pDest, reinterpret_cast<BYTE*>(pDstInst));
         return sizeof(DWORD); // The source instruction was 32 bits
     }
 
-    if ((instruction & 0xFFF0FFFF) == 0xF3C08F00)
+    if ((instruction & 0xFFF0FFFFU) == 0xF3C08F00U)
     {
         // BXJ 111100111100xxxx1000111100000000
         // BXJ switches to Jazelle mode, which is not supported
         ASSERT(false);
     }
 
-    if ((instruction & 0xFFFFFF00) == 0xF3DE8F00)
+    if ((instruction & 0xFFFFFF00U) == 0xF3DE8F00U)
     {
         // SUBS PC, LR 111100111101111010001111xxxxxxxx
         m_pbTarget = reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
@@ -3654,13 +3657,13 @@ BYTE CDetourDis::CopyBranchOrMiscellaneous32(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::CopyLiteralLoad32(BYTE* pSource, BYTE* pDest)
 {
-    BYTE* pStart = pDest;
-    ULONG instruction = GetLongInstruction(pSource);
+    BYTE* pStart{ pDest };
+    ULONG instruction{ GetLongInstruction(pSource) };
 
-    LONG oldDelta = DecodeLiteralLoad12(instruction);
-    PBYTE pTarget = CalculateTarget(Align4(pSource), oldDelta);
+    LONG oldDelta{ DecodeLiteralLoad12(instruction) };
+    PBYTE pTarget{ CalculateTarget(Align4(pSource), oldDelta) };
 
-    LiteralLoad12& load = reinterpret_cast<LiteralLoad12&>((instruction));
+    LiteralLoad12& load{ reinterpret_cast<LiteralLoad12&>((instruction)) };
 
     EmitLongLiteralLoad(reinterpret_cast<PUSHORT&>(pDest), load.Register, pTarget);
 
@@ -3671,30 +3674,30 @@ BYTE CDetourDis::CopyLiteralLoad32(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::CopyLoadAndStoreSingle(BYTE* pSource, BYTE* pDest)
 {
-    ULONG instruction = GetLongInstruction(pSource);
+    ULONG instruction{ GetLongInstruction(pSource) };
 
     // Note: The following masks only look at the interesting bits
     // (not the opCode prefix, since that check was performed in
     // order to get to this function)
-    if (!(instruction & 0x100000))
+    if (!(instruction & 0x100000U))
     {
         // 1111 100x xxx0 xxxxxxxxxxxxxxxxxxxx : STR, STRB, STRH, etc.
         return PureCopy32(pSource, pDest);
     }
 
-    if ((instruction & 0xF81F0000) == 0xF81F0000)
+    if ((instruction & 0xF81F0000U) == 0xF81F0000U)
     {
         // 1111100xxxx11111xxxxxxxxxxxxxxxx : PC +/- Imm12
         return CopyLiteralLoad32(pSource, pDest);
     }
 
-    if ((instruction & 0xFE70F000) == 0xF81FF000)
+    if ((instruction & 0xFE70F000U) == 0xF81FF000U)
     {
         // 1111100xx001xxxx1111xxxxxxxxxxxx : PLD, PLI
         // Convert PC-Relative PLD/PLI instructions to noops (1111100Xx00111111111xxxxxxxxxxxx)
-        if ((instruction & 0xFE7FF000) == 0xF81FF000)
+        if ((instruction & 0xFE7FF000U) == 0xF81FF000U)
         {
-            PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
+            PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
             *pDstInst++ = c_NOP;
             *pDstInst++ = c_NOP;
             return sizeof(DWORD); // The source instruction was 32 bits
@@ -3705,7 +3708,7 @@ BYTE CDetourDis::CopyLoadAndStoreSingle(BYTE* pSource, BYTE* pDest)
     }
 
     // If the load is writing to PC
-    if ((instruction & 0xF950F000) == 0xF850F000)
+    if ((instruction & 0xF950F000U) == 0xF850F000U)
     {
         m_pbTarget = reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
     }
@@ -3723,8 +3726,8 @@ BYTE CDetourDis::CopyLoadAndStoreMultipleAndSRS(BYTE* pSource, BYTE* pDest)
 BYTE CDetourDis::CopyTableBranch(BYTE* pSource, BYTE* pDest)
 {
     m_pbTarget = reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
-    ULONG instruction = GetLongInstruction(pSource);
-    TableBranch& tableBranch = reinterpret_cast<TableBranch&>((instruction));
+    ULONG instruction{ GetLongInstruction(pSource) };
+    TableBranch& tableBranch{ reinterpret_cast<TableBranch&>((instruction)) };
 
     // If the base register is anything other than PC, we can simply copy the instruction
     if (tableBranch.BaseRegister != c_PC)
@@ -3754,18 +3757,18 @@ BYTE CDetourDis::CopyTableBranch(BYTE* pSource, BYTE* pDest)
     //
 
     // Push r0 to make room for our jump address on the stack
-    PUSHORT pDstInst = reinterpret_cast<PUSHORT>(pDest);
+    PUSHORT pDstInst{ reinterpret_cast<PUSHORT>(pDest) };
     *pDstInst++ = 0xb401;
 
     // Locate a scratch register
-    BYTE scrReg = 0;
+    BYTE scrReg{ 0U };
     while (scrReg == tableBranch.IndexRegister)
     {
         ++scrReg;
     }
 
     // Push scrReg and tableBranch.IndexRegister (push.w doesn't support pushing just 1 register)
-    DWORD pushInstruction = 0xe92d0000;
+    DWORD pushInstruction{ 0xe92d0000U };
     pushInstruction |= 1 << scrReg;
     pushInstruction |= 1 << tableBranch.IndexRegister;
     EmitLongInstruction(pDstInst, pushInstruction);
@@ -3773,8 +3776,8 @@ BYTE CDetourDis::CopyTableBranch(BYTE* pSource, BYTE* pDest)
     // Write the target address out to the 'literal pool';
     // when the base register of a TBB/TBH is PC,
     // the branch table immediately follows the instruction
-    BYTE* pTarget = CalculateTarget(pSource, 0);
-    *--(reinterpret_cast<PUSHORT&>(m_pbPool)) = static_cast<USHORT>(reinterpret_cast<std::size_t>(pTarget) & 0xffff);
+    BYTE* pTarget{ CalculateTarget(pSource, 0) };
+    *--(reinterpret_cast<PUSHORT&>(m_pbPool)) = static_cast<USHORT>(reinterpret_cast<std::size_t>(pTarget) & 0xffffU);
     *--(reinterpret_cast<PUSHORT&>(m_pbPool)) = static_cast<USHORT>(reinterpret_cast<std::size_t>(pTarget) >> 16);
 
     // Load the literal pool value into our scratch register (this contains the address of the branch table)
@@ -3788,7 +3791,7 @@ BYTE CDetourDis::CopyTableBranch(BYTE* pSource, BYTE* pDest)
 
     // Dereference rn into rn, to load the value within the table
     // ldr rn, [rn]
-    if (scrReg < 0x7)
+    if (scrReg < 0x7U)
     {
         EmitImmediateRegisterLoad16(pDstInst, scrReg);
     }
@@ -3808,7 +3811,7 @@ BYTE CDetourDis::CopyTableBranch(BYTE* pSource, BYTE* pDest)
     EmitStoreImmediate12(pDstInst, scrReg, c_SP, sizeof(DWORD) * 3);
 
     // Pop scrReg and tableBranch.IndexRegister (pop.w doesn't support popping just 1 register)
-    DWORD popInstruction = 0xe8bd0000;
+    DWORD popInstruction{ 0xe8bd0000U };
     popInstruction |= 1 << scrReg;
     popInstruction |= 1 << tableBranch.IndexRegister;
     EmitLongInstruction(pDstInst, popInstruction);
@@ -3823,10 +3826,10 @@ BYTE CDetourDis::CopyTableBranch(BYTE* pSource, BYTE* pDest)
 
 BYTE CDetourDis::BeginCopy32(BYTE* pSource, BYTE* pDest)
 {
-    ULONG instruction = GetLongInstruction(pSource);
+    ULONG instruction{ GetLongInstruction(pSource) };
 
     // Immediate data processing instructions; ADD, SUB, MOV, MOVN, ADR, MOVT, BFC, SSAT16, etc.
-    if ((instruction & 0xF8008000) == 0xF0000000)
+    if ((instruction & 0xF8008000U) == 0xF0000000U)
     { // 11110xxxxxxxxxxx0xxxxxxxxxxxxxxx
         // Should all be blitt-able
         // ToDo: What about ADR?  Is it safe to do a straight-copy?
@@ -3835,35 +3838,35 @@ BYTE CDetourDis::BeginCopy32(BYTE* pSource, BYTE* pDest)
     }
 
     // Non-Immediate data processing instructions; ADD, EOR, TST, etc.
-    if ((instruction & 0xEE000000) == 0xEA000000)
+    if ((instruction & 0xEE000000U) == 0xEA000000U)
     { // 111x101xxxxxxxxxxxxxxxxxxxxxxx
         // Should all be blitt-able
         return PureCopy32(pSource, pDest);
     }
 
     // Load and store single data item, memory hints
-    if ((instruction & 0xFE000000) == 0xF8000000)
+    if ((instruction & 0xFE000000U) == 0xF8000000U)
     { // 1111100xxxxxxxxxxxxxxxxxxxxxxxxx
         return CopyLoadAndStoreSingle(pSource, pDest);
     }
 
     // Load and store, double and exclusive, and table branch
-    if ((instruction & 0xFE400000) == 0xE8400000)
+    if ((instruction & 0xFE400000U) == 0xE8400000U)
     { // 1110100xx1xxxxxxxxxxxxxxxxxxxxxx
         // Load and store double
-        if (instruction & 0x1200000)
+        if (instruction & 0x1200000U)
         {
             // LDRD, STRD (immediate) : xxxxxxxPxxWxxxxxxxxxxxxxxxxxxxxx where PW != 0b00
             // The source register is PC
-            if ((instruction & 0xF0000) == 0xF0000)
+            if ((instruction & 0xF0000U) == 0xF0000U)
             {
                 // ToDo: If the source register is PC, what should we do?
                 ASSERT(false);
             }
 
             // If either target registers are PC
-            if (((instruction & 0xF000) == 0xF000) ||
-                ((instruction & 0xF00) == 0xF00))
+            if (((instruction & 0xF000U) == 0xF000U) ||
+                ((instruction & 0xF00U) == 0xF00U))
             {
                 m_pbTarget = reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
             }
@@ -3872,9 +3875,9 @@ BYTE CDetourDis::BeginCopy32(BYTE* pSource, BYTE* pDest)
         }
 
         // Load and store exclusive
-        if (!(instruction & 0x800000))
+        if (!(instruction & 0x800000U))
         { // LDREX, STREX : xxxxxxxx0xxxxxxxxxxxxxxxxxxxxxxx
-            if ((instruction & 0xF000) == 0xF000)
+            if ((instruction & 0xF000U) == 0xF000U)
             { // xxxxxxxxxxxx1111xxxxxxxxxxxx
                 m_pbTarget = reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_DYNAMIC);
             }
@@ -3882,8 +3885,8 @@ BYTE CDetourDis::BeginCopy32(BYTE* pSource, BYTE* pDest)
         }
 
         // Table branch
-        if (((instruction & 0x1000F0) == 0x100000) || // TBB : xxxxxxxxxxx1xxxxxxxxxxxx0000xxxx
-            ((instruction & 0x1000F0) == 0x100010))
+        if (((instruction & 0x1000F0U) == 0x100000U) || // TBB : xxxxxxxxxxx1xxxxxxxxxxxx0000xxxx
+            ((instruction & 0x1000F0U) == 0x100010U))
         { // TBH : xxxxxxxxxxx1xxxxxxxxxxxx0001xxxx
             return CopyTableBranch(pSource, pDest);
         }
@@ -3893,11 +3896,11 @@ BYTE CDetourDis::BeginCopy32(BYTE* pSource, BYTE* pDest)
     }
 
     // Load and store multiple, RFE and SRS
-    if ((instruction & 0xFE400000) == 0xE8000000)
+    if ((instruction & 0xFE400000U) == 0xE8000000U)
     { // 1110100xx0xxxxxxxxxxxxxxxxxxxxxx
         // Return from exception (RFE)
-        if (((instruction & 0xE9900000) == 0xE9900000) || // 1110100110x1xxxxxxxxxxxxxxxxxxxx
-            ((instruction & 0xE8100000) == 0xE8100000))
+        if (((instruction & 0xE9900000U) == 0xE9900000U) || // 1110100110x1xxxxxxxxxxxxxxxxxxxx
+            ((instruction & 0xE8100000U) == 0xE8100000U))
         { // 1110100000x1xxxxxxxxxxxxxxxxxxxx
             return PureCopy32(pSource, pDest);
         }
@@ -3906,14 +3909,14 @@ BYTE CDetourDis::BeginCopy32(BYTE* pSource, BYTE* pDest)
     }
 
     // Branches, miscellaneous control
-    if ((instruction & 0xF8008000) == 0xF0008000)
+    if ((instruction & 0xF8008000U) == 0xF0008000U)
     { // 11110xxxxxxxxxxx0xxxxxxxxxxxxxxx
         // Branches, miscellaneous control
         return CopyBranchOrMiscellaneous32(pSource, pDest);
     }
 
     // Coprocessor instructions
-    if ((instruction & 0xEC000000) == 0xEC000000)
+    if ((instruction & 0xEC000000U) == 0xEC000000U)
     { // 111x11xxxxxxxxxxxxxxxxxxxxxxxxxx
         return PureCopy32(pSource, pDest);
     }
@@ -3925,9 +3928,9 @@ BYTE CDetourDis::BeginCopy32(BYTE* pSource, BYTE* pDest)
 
 /////////////////////////////////////////////////////////// Disassembler Code.
 //
-CDetourDis::CDetourDis() : m_pbTarget(reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_NONE)),
-                           m_pbPool(nullptr),
-                           m_lExtra(0)
+CDetourDis::CDetourDis() : m_pbTarget{ reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_NONE) },
+                           m_pbPool{ nullptr },
+                           m_lExtra{ 0 }
 {
 }
 
@@ -3937,20 +3940,20 @@ PBYTE CDetourDis::CopyInstruction(PBYTE pDst,
                                   PBYTE* ppTarget,
                                   LONG* plExtra)
 {
-    if (pDst && ppDstPool && (ppDstPool != nullptr))
+    if ((pDst != nullptr) && (ppDstPool != nullptr))
     {
         m_pbPool = reinterpret_cast<PBYTE>(*ppDstPool);
     }
     else
     {
-        pDst = m_rbScratchDst;
-        m_pbPool = m_rbScratchDst + sizeof(m_rbScratchDst);
+        pDst = m_rbScratchDst.data();
+        m_pbPool = m_rbScratchDst.data() + m_rbScratchDst.size();
     }
     // Make sure the constant pool is 32-bit aligned.
     m_pbPool -= (reinterpret_cast<ULONG_PTR>(m_pbPool)) & 3;
 
-    REFCOPYENTRY pEntry = &s_rceCopyTable[pSrc[1] >> 3];
-    ULONG size = (this->*pEntry->pfCopy)(pSrc, pDst);
+    REFCOPYENTRY pEntry{ &s_rceCopyTable[pSrc[1] >> 3] };
+    ULONG size{ (this->*pEntry->pfCopy)(pSrc, pDst) };
 
     pSrc += size;
 
@@ -3978,7 +3981,7 @@ PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
                                    _Out_opt_ PVOID* ppTarget,
                                    _Out_opt_ LONG* plExtra)
 {
-    CDetourDis state;
+    CDetourDis state{};
     return reinterpret_cast<PVOID>(state.CopyInstruction(reinterpret_cast<PBYTE>(pDst),
                                                          reinterpret_cast<PBYTE*>(ppDstPool),
                                                          reinterpret_cast<PBYTE>(pSrc),
@@ -3992,8 +3995,8 @@ PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
 
 #define c_LR 30                              // The register number for the Link Register
 #define c_SP 31                              // The register number for the Stack Pointer
-#define c_NOP 0xd503201f                     // A nop instruction
-#define c_BREAK (0xd4200000 | (0xf000 << 5)) // A break instruction
+#define c_NOP 0xd503201fU                     // A nop instruction
+#define c_BREAK (0xd4200000U | (0xf000U << 5)) // A break instruction
 
 //
 // Problematic instructions:
@@ -4025,7 +4028,7 @@ PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
 class CDetourDis
 {
 public:
-    CDetourDis();
+    explicit CDetourDis();
 
     PBYTE CopyInstruction(PBYTE pDst,
                           PBYTE pSrc,
@@ -4037,130 +4040,132 @@ public:
 
     union AddImm12
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Rd : 5;      // Destination register
             DWORD Rn : 5;      // Source register
             DWORD Imm12 : 12;  // 12-bit immediate
             DWORD Shift : 2;   // shift (must be 0 or 1)
-            DWORD Opcode1 : 7; // Must be 0010001 == 0x11
+            DWORD Opcode1 : 7; // Must be 0010001 == 0x11U
             DWORD Size : 1;    // 0 = 32-bit, 1 = 64-bit
         } s;
-        static DWORD Assemble(DWORD size, DWORD rd, DWORD rn, ULONG imm, DWORD shift)
+        [[nodiscard]] static DWORD Assemble(DWORD size, DWORD rd, DWORD rn, ULONG imm, DWORD shift)
         {
-            AddImm12 temp;
+            AddImm12 temp{};
             temp.s.Rd = rd;
             temp.s.Rn = rn;
-            temp.s.Imm12 = imm & 0xfff;
+            temp.s.Imm12 = imm & 0xfffU;
             temp.s.Shift = shift;
-            temp.s.Opcode1 = 0x11;
+            temp.s.Opcode1 = 0x11U;
             temp.s.Size = size;
             return temp.Assembled;
         }
-        static DWORD AssembleAdd32(DWORD rd, DWORD rn, ULONG imm, DWORD shift) { return Assemble(0, rd, rn, imm, shift); }
-        static DWORD AssembleAdd64(DWORD rd, DWORD rn, ULONG imm, DWORD shift) { return Assemble(1, rd, rn, imm, shift); }
+        [[nodiscard]] static DWORD AssembleAdd32(DWORD rd, DWORD rn, ULONG imm, DWORD shift) { return Assemble(0, rd, rn, imm, shift); }
+        [[nodiscard]] static DWORD AssembleAdd64(DWORD rd, DWORD rn, ULONG imm, DWORD shift) { return Assemble(1, rd, rn, imm, shift); }
     };
 
     union Adr19
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Rd : 5;      // Destination register
             DWORD Imm19 : 19;  // 19-bit upper immediate
-            DWORD Opcode1 : 5; // Must be 10000 == 0x10
+            DWORD Opcode1 : 5; // Must be 10000 == 0x10U
             DWORD Imm2 : 2;    // 2-bit lower immediate
             DWORD Type : 1;    // 0 = ADR, 1 = ADRP
         } s;
         inline LONG Imm() const
         {
-            DWORD Imm = (s.Imm19 << 2) | s.Imm2;
+            DWORD Imm{ (s.Imm19 << 2) | s.Imm2 };
             return static_cast<LONG>(Imm << 11) >> 11;
         }
-        static DWORD Assemble(DWORD type, DWORD rd, LONG delta)
+        [[nodiscard]] static DWORD Assemble(DWORD type, DWORD rd, LONG delta)
         {
-            Adr19 temp;
+            Adr19 temp{};
             temp.s.Rd = rd;
             temp.s.Imm19 = (delta >> 2) & 0x7ffff;
-            temp.s.Opcode1 = 0x10;
+            temp.s.Opcode1 = 0x10U;
             temp.s.Imm2 = delta & 3;
             temp.s.Type = type;
             return temp.Assembled;
         }
-        static DWORD AssembleAdr(DWORD rd, LONG delta) { return Assemble(0, rd, delta); }
-        static DWORD AssembleAdrp(DWORD rd, LONG delta) { return Assemble(1, rd, delta); }
+        [[nodiscard]] static DWORD AssembleAdr(DWORD rd, LONG delta) { return Assemble(0, rd, delta); }
+        [[nodiscard]] static DWORD AssembleAdrp(DWORD rd, LONG delta) { return Assemble(1, rd, delta); }
     };
 
     union Bcc19
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Condition : 4; // Condition
             DWORD Opcode1 : 1;   // Must be 0
             DWORD Imm19 : 19;    // 19-bit immediate
-            DWORD Opcode2 : 8;   // Must be 01010100 == 0x54
+            DWORD Opcode2 : 8;   // Must be 01010100 == 0x54U
         } s;
         inline LONG Imm() const { return static_cast<LONG>(s.Imm19 << 13) >> 11; }
-        static DWORD AssembleBcc(DWORD condition, LONG delta)
+        [[nodiscard]] static DWORD AssembleBcc(DWORD condition, LONG delta)
         {
-            Bcc19 temp;
+            Bcc19 temp{};
             temp.s.Condition = condition;
-            temp.s.Opcode1 = 0;
+            temp.s.Opcode1 = 0U;
             temp.s.Imm19 = delta >> 2;
-            temp.s.Opcode2 = 0x54;
+            temp.s.Opcode2 = 0x54U;
             return temp.Assembled;
         }
     };
 
     union Branch26
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Imm26 : 26;  // 26-bit immediate
-            DWORD Opcode1 : 5; // Must be 00101 == 0x5
+            DWORD Opcode1 : 5; // Must be 00101 == 0x5U
             DWORD Link : 1;    // 0 = B, 1 = BL
         } s;
         inline LONG Imm() const { return static_cast<LONG>(s.Imm26 << 6) >> 4; }
-        static DWORD Assemble(DWORD link, LONG delta)
+        [[nodiscard]] static DWORD Assemble(DWORD link, LONG delta)
         {
-            Branch26 temp;
+            Branch26 temp{};
             temp.s.Imm26 = delta >> 2;
-            temp.s.Opcode1 = 0x5;
+            temp.s.Opcode1 = 0x5U;
             temp.s.Link = link;
             return temp.Assembled;
         }
-        static DWORD AssembleB(LONG delta) { return Assemble(0, delta); }
-        static DWORD AssembleBl(LONG delta) { return Assemble(1, delta); }
+        [[nodiscard]] static DWORD AssembleB(LONG delta) { return Assemble(0, delta); }
+        [[nodiscard]] static DWORD AssembleBl(LONG delta) { return Assemble(1, delta); }
     };
 
     union Br
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Opcode1 : 5;  // Must be 00000 == 0
             DWORD Rn : 5;       // Register number
-            DWORD Opcode2 : 22; // Must be 1101011000011111000000 == 0x3587c0 for Br
+            DWORD Opcode2 : 22; // Must be 1101011000011111000000 == 0x3587c0U for Br
                                 //                                   0x358fc0 for Brl
         } s;
-        static DWORD Assemble(DWORD rn, bool link)
+        [[nodiscard]] static DWORD Assemble(DWORD rn, bool link)
         {
-            Br temp;
-            temp.s.Opcode1 = 0;
+            Br temp{};
+            temp.s.Opcode1 = 0U;
             temp.s.Rn = rn;
-            temp.s.Opcode2 = 0x3587c0;
+            temp.s.Opcode2 = 0x3587c0U;
             if (link)
-                temp.Assembled |= 0x00200000;
+            {
+                temp.Assembled |= 0x00200000U;
+            }
             return temp.Assembled;
         }
-        static DWORD AssembleBr(DWORD rn)
+        [[nodiscard]] static DWORD AssembleBr(DWORD rn)
         {
             return Assemble(rn, false);
         }
-        static DWORD AssembleBrl(DWORD rn)
+        [[nodiscard]] static DWORD AssembleBrl(DWORD rn)
         {
             return Assemble(rn, true);
         }
@@ -4168,23 +4173,23 @@ public:
 
     union Cbz19
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Rt : 5;      // Register to test
             DWORD Imm19 : 19;  // 19-bit immediate
             DWORD Nz : 1;      // 0 = CBZ, 1 = CBNZ
-            DWORD Opcode1 : 6; // Must be 011010 == 0x1a
+            DWORD Opcode1 : 6; // Must be 011010 == 0x1aU
             DWORD Size : 1;    // 0 = 32-bit, 1 = 64-bit
         } s;
         inline LONG Imm() const { return static_cast<LONG>(s.Imm19 << 13) >> 11; }
-        static DWORD Assemble(DWORD size, DWORD nz, DWORD rt, LONG delta)
+        [[nodiscard]] static DWORD Assemble(DWORD size, DWORD nz, DWORD rt, LONG delta)
         {
-            Cbz19 temp;
+            Cbz19 temp{};
             temp.s.Rt = rt;
             temp.s.Imm19 = delta >> 2;
             temp.s.Nz = nz;
-            temp.s.Opcode1 = 0x1a;
+            temp.s.Opcode1 = 0x1aU;
             temp.s.Size = size;
             return temp.Assembled;
         }
@@ -4192,7 +4197,7 @@ public:
 
     union LdrLit19
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Rt : 5;      // Destination register
@@ -4203,12 +4208,12 @@ public:
             DWORD Size : 2;    // 00 = LDR Wt/LDR St, 01 = LDR Xt/LDR Dt, 10 = LDRSW/LDR Qt, 11 = PRFM/invalid
         } s;
         inline LONG Imm() const { return static_cast<LONG>(s.Imm19 << 13) >> 11; }
-        static DWORD Assemble(DWORD size, DWORD fpneon, DWORD rt, LONG delta)
+        [[nodiscard]] static DWORD Assemble(DWORD size, DWORD fpneon, DWORD rt, LONG delta)
         {
-            LdrLit19 temp;
+            LdrLit19 temp{};
             temp.s.Rt = rt;
             temp.s.Imm19 = delta >> 2;
-            temp.s.Opcode1 = 0;
+            temp.s.Opcode1 = 0U;
             temp.s.FpNeon = fpneon;
             temp.s.Opcode2 = 3;
             temp.s.Size = size;
@@ -4218,7 +4223,7 @@ public:
 
     union LdrFpNeonImm9
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Rt : 5;      // Destination register
@@ -4226,18 +4231,18 @@ public:
             DWORD Imm12 : 12;  // 12-bit immediate
             DWORD Opcode1 : 1; // Must be 1 == 1
             DWORD Opc : 1;     // Part of size
-            DWORD Opcode2 : 6; // Must be 111101 == 0x3d
+            DWORD Opcode2 : 6; // Must be 111101 == 0x3dU
             DWORD Size : 2;    // Size (0=8-bit, 1=16-bit, 2=32-bit, 3=64-bit, 4=128-bit)
         } s;
-        static DWORD Assemble(DWORD size, DWORD rt, DWORD rn, ULONG imm)
+        [[nodiscard]] static DWORD Assemble(DWORD size, DWORD rt, DWORD rn, ULONG imm)
         {
-            LdrFpNeonImm9 temp;
+            LdrFpNeonImm9 temp{};
             temp.s.Rt = rt;
             temp.s.Rn = rn;
             temp.s.Imm12 = imm;
             temp.s.Opcode1 = 1;
             temp.s.Opc = size >> 2;
-            temp.s.Opcode2 = 0x3d;
+            temp.s.Opcode2 = 0x3dU;
             temp.s.Size = size & 3;
             return temp.Assembled;
         }
@@ -4245,56 +4250,56 @@ public:
 
     union Mov16
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Rd : 5;     // Destination register
             DWORD Imm16 : 16; // Immediate
             DWORD Shift : 2;  // Shift amount (0=0, 1=16, 2=32, 3=48)
-            DWORD Opcode : 6; // Must be 100101 == 0x25
+            DWORD Opcode : 6; // Must be 100101 == 0x25U
             DWORD Type : 2;   // 0 = MOVN, 1 = reserved, 2 = MOVZ, 3 = MOVK
             DWORD Size : 1;   // 0 = 32-bit, 1 = 64-bit
         } s;
-        static DWORD Assemble(DWORD size, DWORD type, DWORD rd, DWORD imm, DWORD shift)
+        [[nodiscard]] static DWORD Assemble(DWORD size, DWORD type, DWORD rd, DWORD imm, DWORD shift)
         {
-            Mov16 temp;
+            Mov16 temp{};
             temp.s.Rd = rd;
             temp.s.Imm16 = imm;
             temp.s.Shift = shift;
-            temp.s.Opcode = 0x25;
+            temp.s.Opcode = 0x25U;
             temp.s.Type = type;
             temp.s.Size = size;
             return temp.Assembled;
         }
-        static DWORD AssembleMovn32(DWORD rd, DWORD imm, DWORD shift) { return Assemble(0, 0, rd, imm, shift); }
-        static DWORD AssembleMovn64(DWORD rd, DWORD imm, DWORD shift) { return Assemble(1, 0, rd, imm, shift); }
-        static DWORD AssembleMovz32(DWORD rd, DWORD imm, DWORD shift) { return Assemble(0, 2, rd, imm, shift); }
-        static DWORD AssembleMovz64(DWORD rd, DWORD imm, DWORD shift) { return Assemble(1, 2, rd, imm, shift); }
-        static DWORD AssembleMovk32(DWORD rd, DWORD imm, DWORD shift) { return Assemble(0, 3, rd, imm, shift); }
-        static DWORD AssembleMovk64(DWORD rd, DWORD imm, DWORD shift) { return Assemble(1, 3, rd, imm, shift); }
+        [[nodiscard]] static DWORD AssembleMovn32(DWORD rd, DWORD imm, DWORD shift) { return Assemble(0, 0, rd, imm, shift); }
+        [[nodiscard]] static DWORD AssembleMovn64(DWORD rd, DWORD imm, DWORD shift) { return Assemble(1, 0, rd, imm, shift); }
+        [[nodiscard]] static DWORD AssembleMovz32(DWORD rd, DWORD imm, DWORD shift) { return Assemble(0, 2, rd, imm, shift); }
+        [[nodiscard]] static DWORD AssembleMovz64(DWORD rd, DWORD imm, DWORD shift) { return Assemble(1, 2, rd, imm, shift); }
+        [[nodiscard]] static DWORD AssembleMovk32(DWORD rd, DWORD imm, DWORD shift) { return Assemble(0, 3, rd, imm, shift); }
+        [[nodiscard]] static DWORD AssembleMovk64(DWORD rd, DWORD imm, DWORD shift) { return Assemble(1, 3, rd, imm, shift); }
     };
 
     union Tbz14
     {
-        DWORD Assembled;
+        DWORD Assembled{};
         struct
         {
             DWORD Rt : 5;      // Register to test
             DWORD Imm14 : 14;  // 14-bit immediate
             DWORD Bit : 5;     // 5-bit index
             DWORD Nz : 1;      // 0 = TBZ, 1 = TBNZ
-            DWORD Opcode1 : 6; // Must be 011011 == 0x1b
+            DWORD Opcode1 : 6; // Must be 011011 == 0x1bU
             DWORD Size : 1;    // 0 = 32-bit, 1 = 64-bit
         } s;
         inline LONG Imm() const { return static_cast<LONG>(s.Imm14 << 18) >> 16; }
-        static DWORD Assemble(DWORD size, DWORD nz, DWORD rt, DWORD bit, LONG delta)
+        [[nodiscard]] static DWORD Assemble(DWORD size, DWORD nz, DWORD rt, DWORD bit, LONG delta)
         {
-            Tbz14 temp;
+            Tbz14 temp{};
             temp.s.Rt = rt;
             temp.s.Imm14 = delta >> 2;
             temp.s.Bit = bit;
             temp.s.Nz = nz;
-            temp.s.Opcode1 = 0x1b;
+            temp.s.Opcode1 = 0x1bU;
             temp.s.Size = size;
             return temp.Assembled;
         }
@@ -4326,8 +4331,8 @@ protected:
     }
 
 protected:
-    PBYTE m_pbTarget;
-    BYTE m_rbScratchDst[128]; // matches or exceeds rbCode
+    PBYTE m_pbTarget{};
+    std::array<BYTE, 128> m_rbScratchDst{}; // matches or exceeds rbCode
 };
 
 BYTE CDetourDis::PureCopy32(BYTE* pSource, BYTE* pDest)
@@ -4338,7 +4343,7 @@ BYTE CDetourDis::PureCopy32(BYTE* pSource, BYTE* pDest)
 
 /////////////////////////////////////////////////////////// Disassembler Code.
 //
-CDetourDis::CDetourDis() : m_pbTarget(reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_NONE))
+CDetourDis::CDetourDis() : m_pbTarget{ reinterpret_cast<PBYTE>(DETOUR_INSTRUCTION_TARGET_NONE) }
 {
 }
 
@@ -4349,33 +4354,33 @@ PBYTE CDetourDis::CopyInstruction(PBYTE pDst,
 {
     if (pDst == nullptr)
     {
-        pDst = m_rbScratchDst;
+        pDst = m_rbScratchDst.data();
     }
 
-    DWORD Instruction = GetInstruction(pSrc);
+    DWORD Instruction{ GetInstruction(pSrc) };
 
-    ULONG CopiedSize;
-    if ((Instruction & 0x1f000000) == 0x10000000)
+    ULONG CopiedSize{};
+    if ((Instruction & 0x1f000000U) == 0x10000000U)
     {
         CopiedSize = CopyAdr(pSrc, pDst, Instruction);
     }
-    else if ((Instruction & 0xff000010) == 0x54000000)
+    else if ((Instruction & 0xff000010U) == 0x54000000U)
     {
         CopiedSize = CopyBcc(pSrc, pDst, Instruction);
     }
-    else if ((Instruction & 0x7c000000) == 0x14000000)
+    else if ((Instruction & 0x7c000000U) == 0x14000000U)
     {
-        CopiedSize = CopyB_or_Bl(pSrc, pDst, Instruction, (Instruction & 0x80000000) != 0);
+        CopiedSize = CopyB_or_Bl(pSrc, pDst, Instruction, (Instruction & 0x80000000U) != 0U);
     }
-    else if ((Instruction & 0x7e000000) == 0x34000000)
+    else if ((Instruction & 0x7e000000U) == 0x34000000U)
     {
         CopiedSize = CopyCbz(pSrc, pDst, Instruction);
     }
-    else if ((Instruction & 0x7e000000) == 0x36000000)
+    else if ((Instruction & 0x7e000000U) == 0x36000000U)
     {
         CopiedSize = CopyTbz(pSrc, pDst, Instruction);
     }
-    else if ((Instruction & 0x3b000000) == 0x18000000)
+    else if ((Instruction & 0x3b000000U) == 0x18000000U)
     {
         CopiedSize = CopyLdrLiteral(pSrc, pDst, Instruction);
     }
@@ -4399,38 +4404,38 @@ PBYTE CDetourDis::CopyInstruction(PBYTE pDst,
 
 BYTE CDetourDis::EmitMovImmediate(PULONG& pDstInst, BYTE rd, UINT64 immediate)
 {
-    DWORD piece[4];
-    piece[3] = static_cast<DWORD>((immediate >> 48) & 0xffff);
-    piece[2] = static_cast<DWORD>((immediate >> 32) & 0xffff);
-    piece[1] = static_cast<DWORD>((immediate >> 16) & 0xffff);
-    piece[0] = static_cast<DWORD>((immediate >> 0) & 0xffff);
-    int count = 0;
+    std::array<DWORD, 4> piece{};
+    piece[3] = static_cast<DWORD>((immediate >> 48) & 0xffffU);
+    piece[2] = static_cast<DWORD>((immediate >> 32) & 0xffffU);
+    piece[1] = static_cast<DWORD>((immediate >> 16) & 0xffffU);
+    piece[0] = static_cast<DWORD>((immediate >> 0) & 0xffffU);
+    int count{ 0 };
 
     // special case: MOVN with 32-bit dest
-    if ((piece[3] == 0) && (piece[2] == 0) && (piece[1] == 0xffff))
+    if ((piece[3] == 0U) && (piece[2] == 0U) && (piece[1] == 0xffffU))
     {
-        EmitInstruction(pDstInst, Mov16::AssembleMovn32(rd, piece[0] ^ 0xffff, 0));
+        EmitInstruction(pDstInst, Mov16::AssembleMovn32(rd, piece[0] ^ 0xffffU, 0));
         ++count;
     }
 
     // MOVN/MOVZ with 64-bit dest
     else
     {
-        int zero_pieces = (piece[3] == 0x0000) + (piece[2] == 0x0000) + (piece[1] == 0x0000) + (piece[0] == 0x0000);
-        int ffff_pieces = (piece[3] == 0xffff) + (piece[2] == 0xffff) + (piece[1] == 0xffff) + (piece[0] == 0xffff);
-        DWORD defaultPiece = (ffff_pieces > zero_pieces) ? 0xffff : 0x0000;
-        bool first = true;
-        for (int pieceNum = 3; pieceNum >= 0; --pieceNum)
+        int zero_pieces{ (piece[3] == 0x0000U) + (piece[2] == 0x0000U) + (piece[1] == 0x0000U) + (piece[0] == 0x0000U) };
+        int ffff_pieces{ (piece[3] == 0xffffU) + (piece[2] == 0xffffU) + (piece[1] == 0xffffU) + (piece[0] == 0xffffU) };
+        DWORD defaultPiece{ (ffff_pieces > zero_pieces) ? 0xffffU : 0x0000U };
+        bool first{ true };
+        for (int pieceNum{ 3 }; pieceNum >= 0; --pieceNum)
         {
-            DWORD curPiece = piece[pieceNum];
-            if ((curPiece != defaultPiece) || ((pieceNum == 0) && first))
+            DWORD curPiece{ piece[pieceNum] };
+            if ((curPiece != defaultPiece) || ((pieceNum == 0) && (first)))
             {
                 ++count;
                 if (first)
                 {
-                    if (defaultPiece == 0xffff)
+                    if (defaultPiece == 0xffffU)
                     {
-                        EmitInstruction(pDstInst, Mov16::AssembleMovn64(rd, curPiece ^ 0xffff, pieceNum));
+                        EmitInstruction(pDstInst, Mov16::AssembleMovn64(rd, curPiece ^ 0xffffU, pieceNum));
                     }
                     else
                     {
@@ -4450,15 +4455,15 @@ BYTE CDetourDis::EmitMovImmediate(PULONG& pDstInst, BYTE rd, UINT64 immediate)
 
 BYTE CDetourDis::CopyAdr(BYTE* pSource, BYTE* pDest, ULONG instruction)
 {
-    Adr19& decoded = reinterpret_cast<Adr19&>((instruction));
-    PULONG pDstInst = reinterpret_cast<PULONG>(pDest);
+    Adr19& decoded{ reinterpret_cast<Adr19&>((instruction)) };
+    PULONG pDstInst{ reinterpret_cast<PULONG>(pDest) };
 
     // ADR case
-    if (decoded.s.Type == 0)
+    if (decoded.s.Type == 0U)
     {
-        BYTE* pTarget = pSource + decoded.Imm();
-        LONG64 delta = pTarget - pDest;
-        LONG64 deltaPage = (reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - (reinterpret_cast<ULONG_PTR>(pDest) >> 12);
+        BYTE* pTarget{ pSource + decoded.Imm() };
+        LONG64 delta{ pTarget - pDest };
+        LONG64 deltaPage{ (reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - (reinterpret_cast<ULONG_PTR>(pDest) >> 12) };
 
         // output as ADR
         if ((delta >= -(1 << 20)) && (delta < (1 << 20)))
@@ -4470,7 +4475,7 @@ BYTE CDetourDis::CopyAdr(BYTE* pSource, BYTE* pDest, ULONG instruction)
         else if ((deltaPage >= -(1 << 20)) && (deltaPage < (1 << 20)))
         {
             EmitInstruction(pDstInst, Adr19::AssembleAdrp(decoded.s.Rd, static_cast<LONG>(deltaPage)));
-            EmitInstruction(pDstInst, AddImm12::AssembleAdd64(decoded.s.Rd, decoded.s.Rd, (static_cast<ULONG>(reinterpret_cast<ULONG_PTR>(pTarget))) & 0xfff, 0));
+            EmitInstruction(pDstInst, AddImm12::AssembleAdd64(decoded.s.Rd, decoded.s.Rd, (static_cast<ULONG>(reinterpret_cast<ULONG_PTR>(pTarget))) & 0xfffU, 0));
         }
 
         // output as immediate move
@@ -4483,8 +4488,8 @@ BYTE CDetourDis::CopyAdr(BYTE* pSource, BYTE* pDest, ULONG instruction)
     // ADRP case
     else
     {
-        BYTE* pTarget = reinterpret_cast<BYTE*>(((reinterpret_cast<ULONG_PTR>(pSource) >> 12) + decoded.Imm()) << 12);
-        LONG64 deltaPage = (reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - (reinterpret_cast<ULONG_PTR>(pDest) >> 12);
+        BYTE* pTarget{ reinterpret_cast<BYTE*>(((reinterpret_cast<ULONG_PTR>(pSource) >> 12) + decoded.Imm()) << 12) };
+        LONG64 deltaPage{ (reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - (reinterpret_cast<ULONG_PTR>(pDest) >> 12) };
 
         // output as ADRP
         if ((deltaPage >= -(1 << 20)) && (deltaPage < (1 << 20)))
@@ -4504,13 +4509,13 @@ BYTE CDetourDis::CopyAdr(BYTE* pSource, BYTE* pDest, ULONG instruction)
 
 BYTE CDetourDis::CopyBcc(BYTE* pSource, BYTE* pDest, ULONG instruction)
 {
-    Bcc19& decoded = reinterpret_cast<Bcc19&>((instruction));
-    PULONG pDstInst = reinterpret_cast<PULONG>(pDest);
+    Bcc19& decoded{ reinterpret_cast<Bcc19&>((instruction)) };
+    PULONG pDstInst{ reinterpret_cast<PULONG>(pDest) };
 
-    BYTE* pTarget = pSource + decoded.Imm();
+    BYTE* pTarget{ pSource + decoded.Imm() };
     m_pbTarget = pTarget;
-    LONG64 delta = pTarget - pDest;
-    LONG64 delta4 = pTarget - (pDest + 4);
+    LONG64 delta{ pTarget - pDest };
+    LONG64 delta4{ pTarget - (pDest + 4) };
 
     // output as BCC
     if ((delta >= -(1 << 20)) && (delta < (1 << 20)))
@@ -4538,12 +4543,12 @@ BYTE CDetourDis::CopyBcc(BYTE* pSource, BYTE* pDest, ULONG instruction)
 
 BYTE CDetourDis::CopyB_or_Bl(BYTE* pSource, BYTE* pDest, ULONG instruction, bool link)
 {
-    Branch26& decoded = reinterpret_cast<Branch26&>((instruction));
-    PULONG pDstInst = reinterpret_cast<PULONG>(pDest);
+    Branch26& decoded{ reinterpret_cast<Branch26&>((instruction)) };
+    PULONG pDstInst{ reinterpret_cast<PULONG>(pDest) };
 
-    BYTE* pTarget = pSource + decoded.Imm();
+    BYTE* pTarget{ pSource + decoded.Imm() };
     m_pbTarget = pTarget;
-    LONG64 delta = pTarget - pDest;
+    LONG64 delta{ pTarget - pDest };
 
     // output as B or BRL
     if ((delta >= -(1 << 27)) && (delta < (1 << 27)))
@@ -4573,13 +4578,13 @@ BYTE CDetourDis::CopyBl(BYTE* pSource, BYTE* pDest, ULONG instruction)
 
 BYTE CDetourDis::CopyCbz(BYTE* pSource, BYTE* pDest, ULONG instruction)
 {
-    Cbz19& decoded = reinterpret_cast<Cbz19&>((instruction));
-    PULONG pDstInst = reinterpret_cast<PULONG>(pDest);
+    Cbz19& decoded{ reinterpret_cast<Cbz19&>((instruction)) };
+    PULONG pDstInst{ reinterpret_cast<PULONG>(pDest) };
 
-    BYTE* pTarget = pSource + decoded.Imm();
+    BYTE* pTarget{ pSource + decoded.Imm() };
     m_pbTarget = pTarget;
-    LONG64 delta = pTarget - pDest;
-    LONG64 delta4 = pTarget - (pDest + 4);
+    LONG64 delta{ pTarget - pDest };
+    LONG64 delta4{ pTarget - (pDest + 4) };
 
     // output as CBZ/NZ
     if ((delta >= -(1 << 20)) && (delta < (1 << 20)))
@@ -4607,13 +4612,13 @@ BYTE CDetourDis::CopyCbz(BYTE* pSource, BYTE* pDest, ULONG instruction)
 
 BYTE CDetourDis::CopyTbz(BYTE* pSource, BYTE* pDest, ULONG instruction)
 {
-    Tbz14& decoded = reinterpret_cast<Tbz14&>((instruction));
-    PULONG pDstInst = reinterpret_cast<PULONG>(pDest);
+    Tbz14& decoded{ reinterpret_cast<Tbz14&>((instruction)) };
+    PULONG pDstInst{ reinterpret_cast<PULONG>(pDest) };
 
-    BYTE* pTarget = pSource + decoded.Imm();
+    BYTE* pTarget{ pSource + decoded.Imm() };
     m_pbTarget = pTarget;
-    LONG64 delta = pTarget - pDest;
-    LONG64 delta4 = pTarget - (pDest + 4);
+    LONG64 delta{ pTarget - pDest };
+    LONG64 delta4{ pTarget - (pDest + 4) };
 
     // output as TBZ/NZ
     if ((delta >= -(1 << 13)) && (delta < (1 << 13)))
@@ -4641,11 +4646,11 @@ BYTE CDetourDis::CopyTbz(BYTE* pSource, BYTE* pDest, ULONG instruction)
 
 BYTE CDetourDis::CopyLdrLiteral(BYTE* pSource, BYTE* pDest, ULONG instruction)
 {
-    LdrLit19& decoded = reinterpret_cast<LdrLit19&>((instruction));
-    PULONG pDstInst = reinterpret_cast<PULONG>(pDest);
+    LdrLit19& decoded{ reinterpret_cast<LdrLit19&>((instruction)) };
+    PULONG pDstInst{ reinterpret_cast<PULONG>(pDest) };
 
-    BYTE* pTarget = pSource + decoded.Imm();
-    LONG64 delta = pTarget - pDest;
+    BYTE* pTarget{ pSource + decoded.Imm() };
+    LONG64 delta{ pTarget - pDest };
 
     // output as LDR (imm19 is scaled by 4, so the reach is +/-1MB)
     if ((delta >= -(1 << 20)) && (delta < (1 << 20)))
@@ -4654,7 +4659,7 @@ BYTE CDetourDis::CopyLdrLiteral(BYTE* pSource, BYTE* pDest, ULONG instruction)
     }
 
     // output as move immediate
-    else if (decoded.s.FpNeon == 0)
+    else if (decoded.s.FpNeon == 0U)
     {
         // PRFM is only a hint and has no architectural effect, so drop it
         if (decoded.s.Size == 3)
@@ -4663,7 +4668,7 @@ BYTE CDetourDis::CopyLdrLiteral(BYTE* pSource, BYTE* pDest, ULONG instruction)
         }
         else
         {
-            UINT64 value = 0;
+            UINT64 value{ 0U };
             switch (decoded.s.Size)
             {
             case 0:
@@ -4692,14 +4697,12 @@ BYTE CDetourDis::CopyLdrLiteral(BYTE* pSource, BYTE* pDest, ULONG instruction)
 
 
 PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
-                                   _Inout_opt_ PVOID* ppDstPool,
+                                   [[maybe_unused]] _Inout_opt_ PVOID* ppDstPool,
                                    _In_ PVOID pSrc,
                                    _Out_opt_ PVOID* ppTarget,
                                    _Out_opt_ LONG* plExtra)
 {
-    UNREFERENCED_PARAMETER(ppDstPool);
-
-    CDetourDis state;
+    CDetourDis state{};
     return reinterpret_cast<PVOID>(state.CopyInstruction(reinterpret_cast<PBYTE>(pDst),
                                                          reinterpret_cast<PBYTE>(pSrc),
                                                          reinterpret_cast<PBYTE*>(ppTarget),
@@ -4712,12 +4715,12 @@ BOOL WINAPI DetourSetCodeModule([[maybe_unused]] _In_ HMODULE hModule,
                                 [[maybe_unused]] _In_ BOOL fLimitReferencesToModule)
 {
 #if defined(DETOURS_X64) || defined(DETOURS_X86)
-    PBYTE pbBeg = nullptr;
-    PBYTE pbEnd = reinterpret_cast<PBYTE>(~static_cast<ULONG_PTR>(0));
+    PBYTE pbBeg{ nullptr };
+    PBYTE pbEnd{ reinterpret_cast<PBYTE>(~static_cast<ULONG_PTR>(0)) };
 
     if (hModule != nullptr)
     {
-        const ULONG cbModule = DetourGetModuleSize(hModule);
+        const ULONG cbModule{ DetourGetModuleSize(hModule) };
 
         pbBeg = reinterpret_cast<PBYTE>(hModule);
         pbEnd = reinterpret_cast<PBYTE>(hModule) + cbModule;

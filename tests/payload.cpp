@@ -12,7 +12,7 @@
 //
 #pragma data_seg(".detour")
 
-static CPrivateStuff private_stuff = {
+static CPrivateStuff private_stuff{
     DETOUR_SECTION_HEADER_DECLARE(sizeof(CPrivateStuff)),
     { (sizeof(CPrivateStuff) - sizeof(DETOUR_SECTION_HEADER)),
                              0,
@@ -23,4 +23,4 @@ static CPrivateStuff private_stuff = {
 #pragma data_seg()
 
 // Keep the payload in the image so DetourFindPayload can locate the .detour section.
-extern "C" void* const detour_test_payload_anchor = &private_stuff;
+extern "C" void* const detour_test_payload_anchor{ &private_stuff };
