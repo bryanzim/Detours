@@ -12,8 +12,9 @@
 
 struct TerminateOnScopeExit
 {
-    PROCESS_INFORMATION information;
+    PROCESS_INFORMATION information{};
 
+    explicit TerminateOnScopeExit() noexcept = default;
     TerminateOnScopeExit(const TerminateOnScopeExit&) = delete;
     TerminateOnScopeExit& operator=(const TerminateOnScopeExit&) = delete;
 

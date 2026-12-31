@@ -23,3 +23,6 @@ static CPrivateStuff private_stuff = {
 };
 
 #pragma data_seg()
+
+// Keep the payload in the image so DetourFindPayload can locate the .detour section.
+extern "C" void* const detour_test_payload_anchor = &private_stuff;

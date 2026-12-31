@@ -70,7 +70,10 @@ static PVOID    s_pSystemRegionUpperBound   = (PVOID)(ULONG_PTR)0x80000000;
 static bool detour_is_imported(PBYTE pbCode, PBYTE pbAddress)
 {
     MEMORY_BASIC_INFORMATION mbi;
-    VirtualQuery((PVOID)pbCode, &mbi, sizeof(mbi));
+    if ((VirtualQuery((PVOID)pbCode, &mbi, sizeof(mbi)) == 0) ||
+        (mbi.AllocationBase == NULL)) {
+        return false;
+    }
     __try {
         PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)mbi.AllocationBase;
         if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
