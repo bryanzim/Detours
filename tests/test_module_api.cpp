@@ -35,6 +35,12 @@ void NoopFunction()
 {
 }
 
+template <typename T>
+[[nodiscard]] PVOID FunctionPointerToPvoid(T const function) noexcept
+{
+    return reinterpret_cast<PVOID>(reinterpret_cast<ULONG_PTR>(function));
+}
+
 #if defined(_ARM64EC_)
 inline bool
 StdFFSMatch(
@@ -206,7 +212,7 @@ TEST_CASE("DetourGetContainingModule", "[module]")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto mod{ DetourGetContainingModule(GetCommandLineW) };
+        auto mod{ DetourGetContainingModule(FunctionPointerToPvoid(GetCommandLineW)) };
 
         REQUIRE(GetLastError() == NO_ERROR);
         REQUIRE(mod == LoadLibraryW(L"kernel32.dll"));
@@ -216,7 +222,7 @@ TEST_CASE("DetourGetContainingModule", "[module]")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto mod{ DetourGetContainingModule(NoopFunction) };
+        auto mod{ DetourGetContainingModule(FunctionPointerToPvoid(NoopFunction)) };
 
         REQUIRE(GetLastError() == NO_ERROR);
         REQUIRE(mod == reinterpret_cast<HMODULE>(&__ImageBase));
@@ -232,7 +238,7 @@ TEST_CASE("DetourGetEntyPoint", "[module]")
         auto entry{ DetourGetEntryPoint(nullptr) };
 
         REQUIRE(GetLastError() == NO_ERROR);
-        REQUIRE(EquivalentFunctions(entry, mainCRTStartup));
+        REQUIRE(EquivalentFunctions(entry, FunctionPointerToPvoid(mainCRTStartup)));
     }
 
     SECTION("Passing nullptr, equals executing image")
@@ -248,7 +254,7 @@ TEST_CASE("DetourGetEntyPoint", "[module]")
         auto entry{ DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase)) };
 
         REQUIRE(GetLastError() == NO_ERROR);
-        REQUIRE(EquivalentFunctions(entry, mainCRTStartup));
+        REQUIRE(EquivalentFunctions(entry, FunctionPointerToPvoid(mainCRTStartup)));
     }
 
     SECTION("Corrupt image DOS header magic, results in bad exe format error")
@@ -852,7 +858,7 @@ TEST_CASE("DetourRestoreAfterWithEx", "[module]")
 #define __imp_SetLastError __identifier("__imp_aux_SetLastError")
 #endif
 
-extern "C" extern void* __imp_SetLastError;
+extern "C" void* __imp_SetLastError;
 
 TEST_CASE("DetourIsFunctionImported", "[module]")
 {

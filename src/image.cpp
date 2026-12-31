@@ -806,7 +806,7 @@ namespace Detour
         {
             CImage* pImage{ static_cast<CImage*>(pBinary) };
 
-            if (pImage->m_dwValidSignature == DETOUR_IMAGE_VALID_SIGNATURE)
+            if (pImage->m_dwValidSignature == static_cast<DWORD>(DETOUR_IMAGE_VALID_SIGNATURE))
             {
                 return pImage;
             }

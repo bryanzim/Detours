@@ -1712,8 +1712,8 @@ const CDetourDis::COPYENTRY CDetourDis::s_rceCopyTable0F[256] = {
 
 BOOL CDetourDis::SanityCheckSystem()
 {
-    C_ASSERT(ARRAYSIZE(CDetourDis::s_rceCopyTable) == 256);
-    C_ASSERT(ARRAYSIZE(CDetourDis::s_rceCopyTable0F) == 256);
+    static_assert(ARRAYSIZE(CDetourDis::s_rceCopyTable) == 256);
+    static_assert(ARRAYSIZE(CDetourDis::s_rceCopyTable0F) == 256);
     return TRUE;
 }
 #endif // defined(DETOURS_X64) || defined(DETOURS_X86)
@@ -2282,6 +2282,8 @@ bool DETOUR_IA64_BUNDLE::RelocateInstruction(_Inout_ DETOUR_IA64_BUNDLE* pDst,
     const UINT64 opcode{ GetOpcode(instruction) };
     const std::size_t dest{ reinterpret_cast<std::size_t>(pDst) };
     const std::size_t extra{ reinterpret_cast<std::size_t>(pBundleExtra) };
+    UINT64 imm{};
+    UINT64 new_instruction{};
 
     switch (GetUnit(slot))
     {
@@ -2336,9 +2338,6 @@ bool DETOUR_IA64_BUNDLE::RelocateInstruction(_Inout_ DETOUR_IA64_BUNDLE* pDst,
         return false;
     }
     return false;
-
-    UINT64 imm{};
-    UINT64 new_instruction{};
 
 imm13_7:
     imm = SignExtend((GetSignBit(instruction) << 20) | (GetImm13c(instruction) << 7) | GetImm7a(instruction), 21) << 4;
@@ -2588,7 +2587,7 @@ PVOID WINAPI DetourCopyInstruction(_In_opt_ PVOID pDst,
             *ppTarget = DETOUR_INSTRUCTION_TARGET_NONE;
         }
     }
-    *plExtra = static_cast<LONG>(pbSrc->Copy(pbDst, ppDstPool ? (reinterpret_cast<DETOUR_IA64_BUNDLE*>(*ppDstPool)) - 1 : reinterpret_cast<DETOUR_IA64_BUNDLE*>(nullptr)));
+    *plExtra = static_cast<LONG>(pbSrc->Copy(pbDst, ppDstPool ? (reinterpret_cast<DETOUR_IA64_BUNDLE*>(*ppDstPool) - 1) : nullptr));
     return pbSrc + 1;
 }
 
@@ -3111,7 +3110,7 @@ BYTE CDetourDis::EmitLiteralLoad8(PUSHORT& pDest, BYTE targetRegister, PBYTE pLi
     // Note: We add 2 (which gets rounded down) because literals must be 32-bit
     //       aligned, but the ldr can be 16-bit aligned.
     LONG newDelta{ CalculateNewDelta(reinterpret_cast<PBYTE>(pLiteral) + 2, reinterpret_cast<PBYTE>(pDest)) };
-    LONG relative{ ((newDelta > 0 ? newDelta : -newDelta) & 0x3FFU) };
+    LONG relative(static_cast<LONG>((newDelta > 0 ? newDelta : -newDelta) & 0x3FFU));
 
     LiteralLoad8Target& target{ reinterpret_cast<LiteralLoad8Target&>((relative)) };
     LiteralLoad8 load{ target.Imm8, targetRegister, 0x9U };
@@ -3135,7 +3134,7 @@ BYTE CDetourDis::EmitLiteralLoad12(PUSHORT& pDest, BYTE targetRegister, PBYTE pL
     // Note: We add 2 (which gets rounded down) because literals must be 32-bit
     //       aligned, but the ldr can be 16-bit aligned.
     LONG newDelta{ CalculateNewDelta(reinterpret_cast<PBYTE>(pLiteral) + 2, reinterpret_cast<PBYTE>(pDest)) };
-    LONG relative{ ((newDelta > 0 ? newDelta : -newDelta) & 0xFFFU) };
+    LONG relative(static_cast<LONG>((newDelta > 0 ? newDelta : -newDelta) & 0xFFFU));
 
     LiteralLoad12Target& target{ reinterpret_cast<LiteralLoad12Target&>((relative)) };
     target.Imm12 -= target.Imm12 & 3;
@@ -4078,7 +4077,7 @@ public:
         } s;
         inline LONG Imm() const
         {
-            DWORD Imm{ (s.Imm19 << 2) | s.Imm2 };
+            DWORD Imm{ static_cast<DWORD>((s.Imm19 << 2) | s.Imm2) };
             return static_cast<LONG>(Imm << 11) >> 11;
         }
         [[nodiscard]] static DWORD Assemble(DWORD type, DWORD rd, LONG delta)
@@ -4463,7 +4462,7 @@ BYTE CDetourDis::CopyAdr(BYTE* pSource, BYTE* pDest, ULONG instruction)
     {
         BYTE* pTarget{ pSource + decoded.Imm() };
         LONG64 delta{ pTarget - pDest };
-        LONG64 deltaPage{ (reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - (reinterpret_cast<ULONG_PTR>(pDest) >> 12) };
+        LONG64 deltaPage{ static_cast<LONG64>(reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - static_cast<LONG64>(reinterpret_cast<ULONG_PTR>(pDest) >> 12) };
 
         // output as ADR
         if ((delta >= -(1 << 20)) && (delta < (1 << 20)))
@@ -4489,7 +4488,7 @@ BYTE CDetourDis::CopyAdr(BYTE* pSource, BYTE* pDest, ULONG instruction)
     else
     {
         BYTE* pTarget{ reinterpret_cast<BYTE*>(((reinterpret_cast<ULONG_PTR>(pSource) >> 12) + decoded.Imm()) << 12) };
-        LONG64 deltaPage{ (reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - (reinterpret_cast<ULONG_PTR>(pDest) >> 12) };
+        LONG64 deltaPage{ static_cast<LONG64>(reinterpret_cast<ULONG_PTR>(pTarget) >> 12) - static_cast<LONG64>(reinterpret_cast<ULONG_PTR>(pDest) >> 12) };
 
         // output as ADRP
         if ((deltaPage >= -(1 << 20)) && (deltaPage < (1 << 20)))

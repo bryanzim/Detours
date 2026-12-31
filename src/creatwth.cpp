@@ -831,7 +831,9 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
 {
     // Find the next memory region that contains a mapped PE image.
     //
+#if defined(DETOURS_64BIT) || DETOUR_DEBUG
     BOOL bIs32BitExe{ FALSE };
+#endif
 
     DETOUR_TRACE(("DetourUpdateProcessWithDllEx(%p,%p,dlls=%lu)\n", hProcess, hModule, nDlls));
 
@@ -843,6 +845,7 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
         return FALSE;
     }
 
+#if defined(DETOURS_64BIT) || DETOUR_DEBUG
     if ((inh.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC) && (inh.FileHeader.Machine != 0U))
     {
 
@@ -850,6 +853,7 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
     }
 
     DETOUR_TRACE(("    32BitExe=%d\n", bIs32BitExe));
+#endif
 
     if (hModule == nullptr)
     {

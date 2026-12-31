@@ -33,7 +33,8 @@
         return hr;
     }
 
-    STARTUPINFOW si{ sizeof(si) };
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
     if (!CreateProcessW(location.c_str(), nullptr, nullptr, nullptr, false, CREATE_SUSPENDED, nullptr, nullptr, &si, &wrapper.information))
     {
         return HRESULT_FROM_WIN32(GetLastError());

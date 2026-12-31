@@ -13,6 +13,7 @@
 #include "detours.h"
 
 #include <array>
+#include <cstddef>
 #include <cstring>
 
 #if DETOURS_VERSION != 0x4c0c1U // 0xMAJORcMINORcPATCH
@@ -108,7 +109,9 @@ static PVOID s_pSystemRegionUpperBound{ reinterpret_cast<PVOID>(static_cast<ULON
             return true;
         }
     }
+#if defined(_MSC_VER) && !defined(__clang__)
 #pragma prefast(suppress : 28940, "A bad pointer means this probably isn't a PE header.")
+#endif
     __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
     {
         return false;
@@ -1842,7 +1845,7 @@ BOOL WINAPI DetourIsFunctionImported(_In_ PBYTE pbCode,
         // Put everything but the first trampoline on the free list.
         PBYTE pFree{ nullptr };
         pTrampoline = (reinterpret_cast<PDETOUR_TRAMPOLINE>(s_pRegion)) + 1;
-        for (int i{ DETOUR_TRAMPOLINES_PER_REGION - 1 }; i > 1; --i)
+        for (ULONG i{ DETOUR_TRAMPOLINES_PER_REGION - 1U }; i > 1U; --i)
         {
             pTrampoline[i].pbRemain = pFree;
             pFree = reinterpret_cast<PBYTE>(&pTrampoline[i]);
@@ -1877,7 +1880,7 @@ static void detour_free_trampoline(PDETOUR_TRAMPOLINE pTrampoline)
 
     // Stop if any of the trampolines aren't free.
     PDETOUR_TRAMPOLINE const pTrampoline{ (reinterpret_cast<PDETOUR_TRAMPOLINE>(pRegion)) + 1 };
-    for (int i{ 0 }; i < DETOUR_TRAMPOLINES_PER_REGION; ++i)
+    for (ULONG i{ 0U }; i < DETOUR_TRAMPOLINES_PER_REGION; ++i)
     {
         if ((pTrampoline[i].pbRemain != nullptr) &&
             ((pTrampoline[i].pbRemain < pbRegionBeg) ||
@@ -2115,7 +2118,7 @@ LONG WINAPI DetourTransactionCommit()
 
 [[nodiscard]] static BYTE detour_align_from_trampoline(PDETOUR_TRAMPOLINE pTrampoline, BYTE obTrampoline)
 {
-    for (LONG n{ 0 }; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
+    for (std::size_t n{ 0U }; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
     {
         if (pTrampoline->rAlign[n].obTrampoline == obTrampoline)
         {
@@ -2127,7 +2130,7 @@ LONG WINAPI DetourTransactionCommit()
 
 [[nodiscard]] static LONG detour_align_from_target(PDETOUR_TRAMPOLINE pTrampoline, LONG obTarget)
 {
-    for (LONG n{ 0 }; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
+    for (std::size_t n{ 0U }; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
     {
         if (pTrampoline->rAlign[n].obTarget == obTarget)
         {
@@ -2751,7 +2754,7 @@ LONG WINAPI DetourAttachEx(_Inout_ PVOID* ppPointer,
 #if DETOUR_DEBUG
     {
         DETOUR_TRACE((" detours: rAlign ["));
-        for (LONG n{ 0 }; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
+        for (std::size_t n{ 0U }; n < ARRAYSIZE(pTrampoline->rAlign); ++n)
         {
             if ((pTrampoline->rAlign[n].obTarget == 0U) &&
                 (pTrampoline->rAlign[n].obTrampoline == 0U))
@@ -3035,7 +3038,7 @@ LONG WINAPI DetourDetach(_Inout_ PVOID* ppPointer,
     //
     const LONG cbTarget{ pTrampoline->cbRestore };
     PBYTE const pbTarget{ pTrampoline->pbRemain - cbTarget };
-    if ((cbTarget == 0U) || (cbTarget > sizeof(pTrampoline->rbCode)))
+    if ((cbTarget == 0) || (static_cast<std::size_t>(cbTarget) > sizeof(pTrampoline->rbCode)))
     {
         error = ERROR_INVALID_BLOCK;
         if (s_fIgnoreTooSmall)
