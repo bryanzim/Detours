@@ -15,6 +15,21 @@ For technical documentation on Detours, see the [Detours Wiki](https://github.co
 For directions on how to build and run samples, see the
 samples [README.txt](https://github.com/Microsoft/Detours/blob/master/samples/README.TXT) file.
 
+## Building with CMake
+
+CMake can build Detours with MSVC or Clang-cl for x86 and x64 using `/std:c++latest`.
+The library is compiled with `/EHa` so Clang-cl preserves the `__try`/`__except` handlers Detours uses.
+Clang-cl Release builds also use `/Ob1` because `/O2` inlining currently miscompiles `DetourFindRemotePayload`.
+
+```
+cmake --preset msvc-x64
+cmake --build --preset msvc-x64-release
+ctest --preset msvc-x64-release
+```
+
+Available configure presets: `msvc-x64`, `msvc-x86`, `clang-x64`, and `clang-x86`.
+
+
 ## Contributing
 
 The [`Detours`](https://github.com/microsoft/detours) repository is where development is done.

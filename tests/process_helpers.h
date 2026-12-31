@@ -7,13 +7,18 @@
 //  Copyright (c) Microsoft Corporation.  All rights reserved.
 //
 #pragma once
+
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
 #include <string>
-#include <utility>
 
 struct TerminateOnScopeExit
 {
-    PROCESS_INFORMATION information;
+    PROCESS_INFORMATION information{};
 
+    explicit TerminateOnScopeExit() noexcept = default;
     TerminateOnScopeExit(const TerminateOnScopeExit&) = delete;
     TerminateOnScopeExit& operator=(const TerminateOnScopeExit&) = delete;
 
@@ -33,5 +38,5 @@ struct TerminateOnScopeExit
     }
 };
 
-HRESULT GetProcessFileName(HANDLE process, std::wstring& filename);
-HRESULT CreateSuspendedCopy(TerminateOnScopeExit& wrapper);
+[[nodiscard]] HRESULT GetProcessFileName(const HANDLE process, std::wstring& filename);
+[[nodiscard]] HRESULT CreateSuspendedCopy(TerminateOnScopeExit& wrapper);

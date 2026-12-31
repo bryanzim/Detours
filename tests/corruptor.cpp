@@ -6,29 +6,28 @@
 //
 //  Copyright (c) Microsoft Corporation.  All rights reserved.
 //
-#include "windows.h"
 #include "corruptor.h"
 
-ImageCorruptor::ImageCorruptor(PIMAGE_DOS_HEADER Header)
+ImageCorruptor::ImageCorruptor(PIMAGE_DOS_HEADER const Header)
 {
     m_TargetDosHeader = Header;
     m_OriginalDosHeader = *Header;
-    m_OriginalDosProtection = 0;
-    m_TargetNtHeaders = (PIMAGE_NT_HEADERS)((PBYTE)Header + Header->e_lfanew);
+    m_OriginalDosProtection = 0U;
+    m_TargetNtHeaders = reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(Header) + Header->e_lfanew);
     m_OriginalNtHeaders = *m_TargetNtHeaders;
-    m_OriginalNtProtection = 0;
+    m_OriginalNtProtection = 0U;
 
     VirtualProtect(
-            m_TargetDosHeader,
-            sizeof(*m_TargetDosHeader),
-            PAGE_READWRITE,
-            &m_OriginalDosProtection);
+        m_TargetDosHeader,
+        sizeof(*m_TargetDosHeader),
+        PAGE_READWRITE,
+        &m_OriginalDosProtection);
 
     VirtualProtect(
-            m_TargetNtHeaders,
-            sizeof(*m_TargetNtHeaders),
-            PAGE_READWRITE,
-            &m_OriginalNtProtection);
+        m_TargetNtHeaders,
+        sizeof(*m_TargetNtHeaders),
+        PAGE_READWRITE,
+        &m_OriginalNtProtection);
 }
 
 ImageCorruptor::~ImageCorruptor()
@@ -40,28 +39,28 @@ ImageCorruptor::~ImageCorruptor()
 
     // Restore original protection of DOS header.
     //
-    DWORD OldProtection {};
+    DWORD OldProtection{};
     VirtualProtect(
-            m_TargetDosHeader,
-            sizeof(*m_TargetDosHeader),
-            m_OriginalDosProtection,
-            &OldProtection);
+        m_TargetDosHeader,
+        sizeof(*m_TargetDosHeader),
+        m_OriginalDosProtection,
+        &OldProtection);
 
     // Restore original protection of NT headers.
     //
     VirtualProtect(
-            m_TargetNtHeaders,
-            sizeof(*m_TargetNtHeaders),
-            m_OriginalNtProtection,
-            &OldProtection);
+        m_TargetNtHeaders,
+        sizeof(*m_TargetNtHeaders),
+        m_OriginalNtProtection,
+        &OldProtection);
 }
 
-void ImageCorruptor::ModifyDosMagic(WORD Value)
+void ImageCorruptor::ModifyDosMagic(const WORD Value)
 {
     m_TargetDosHeader->e_magic = Value;
 }
 
-void ImageCorruptor::ModifyNtSignature(ULONG Value)
+void ImageCorruptor::ModifyNtSignature(const ULONG Value)
 {
     m_TargetNtHeaders->Signature = Value;
 }

@@ -6,15 +6,20 @@
 //
 //  Copyright (c) Microsoft Corporation.  All rights reserved.
 //
-#include "catch.hpp"
-#include "windows.h"
+#ifdef _WIN32
+#include <Windows.h>
+#endif
 
 #define DETOURS_INTERNAL
-
 #include "detours.h"
+
 #include "corruptor.h"
 #include "payload.h"
 #include "process_helpers.h"
+
+#include <catch.hpp>
+
+#include <array>
 
 // Expose the image base of the current module for test assertions.
 //
@@ -26,21 +31,26 @@ extern "C" int mainCRTStartup();
 
 // Dummy function pointer used for tests.
 //
-void NoopFunction() { }
+void NoopFunction()
+{
+}
 
-#include <Windows.h>
+template <typename T>
+[[nodiscard]] PVOID FunctionPointerToPvoid(T const function) noexcept
+{
+    return reinterpret_cast<PVOID>(reinterpret_cast<ULONG_PTR>(function));
+}
 
 #if defined(_ARM64EC_)
 inline bool
 StdFFSMatch(
-    unsigned __int64 x64Address,
-    unsigned __int64 EcAddress
-    )
+    const unsigned __int64 x64Address,
+    const unsigned __int64 EcAddress)
 {
     unsigned __int64 FFSpart1;
     unsigned short FFSpart2;
     unsigned __int64 EcAddr;
-    int JmpOffset;
+    int JmpOffset{};
 
     //
     // A standard fast-forward sequence follows this pattern
@@ -54,7 +64,7 @@ StdFFSMatch(
     // See https://learn.microsoft.com/en-us/cpp/cpp/hybrid-patchable?view=msvc-170 for details.
     //
 
-    if (x64Address % 16 != 0)
+    if (x64Address % 16U != 0U)
     {
         //
         // All standard FFS are 16-byte aligned guaranteed by compiler
@@ -74,19 +84,19 @@ StdFFSMatch(
 
     __try
     {
-        FFSpart1 = ReadULong64NoFence((ULONG64*)x64Address);
-        FFSpart2 = ReadUShortNoFence((USHORT*)(x64Address + 8));
-        JmpOffset = ReadULongNoFence((ULONG*)(x64Address + 10));
+        FFSpart1 = ReadULong64NoFence(reinterpret_cast<ULONG64*>(x64Address));
+        FFSpart2 = ReadUShortNoFence(reinterpret_cast<USHORT*>((x64Address + 8)));
+        JmpOffset = ReadULongNoFence(reinterpret_cast<ULONG*>((x64Address + 10)));
     }
-    __except(EXCEPTION_EXECUTE_HANDLER)
+    __except (EXCEPTION_EXECUTE_HANDLER)
     {
         return false;
     }
 
-    if (FFSpart1 == 0x5520588948c48b48 && FFSpart2 == 0xe95d)
+    if ((FFSpart1 == 0x5520588948c48b48ULL) && (FFSpart2 == 0xe95dU))
     {
 
-        EcAddr = (ULONG_PTR)((LONG_PTR)x64Address + 14 + JmpOffset);
+        EcAddr = static_cast<ULONG_PTR>(static_cast<LONG_PTR>(x64Address) + 14 + JmpOffset);
         if (!RtlIsEcCode(EcAddr))
         {
             return false;
@@ -104,7 +114,7 @@ StdFFSMatch(
 }
 #endif
 
-bool EquivalentFunctions(void* a, void* b)
+[[nodiscard]] bool EquivalentFunctions(void* const a, void* const b)
 {
     if (a == b)
     {
@@ -129,17 +139,17 @@ TEST_CASE("DetourLoadImageHlp", "[module]")
 {
     SECTION("Passing own function, results in own HMODULE")
     {
-        auto info = DetourLoadImageHlp();
+        auto info{ DetourLoadImageHlp() };
 
-        REQUIRE( info != nullptr );
-        REQUIRE( info->hDbgHelp != NULL);
-        REQUIRE( info->pfImagehlpApiVersionEx != nullptr );
-        REQUIRE( info->pfSymInitialize != nullptr );
-        REQUIRE( info->pfSymSetOptions != nullptr );
-        REQUIRE( info->pfSymGetOptions != nullptr );
-        REQUIRE( info->pfSymLoadModule64 != nullptr );
-        REQUIRE( info->pfSymGetModuleInfo64 != nullptr );
-        REQUIRE( info->pfSymFromName != nullptr );
+        REQUIRE(info != nullptr);
+        REQUIRE(info->hDbgHelp != nullptr);
+        REQUIRE(info->pfImagehlpApiVersionEx != nullptr);
+        REQUIRE(info->pfSymInitialize != nullptr);
+        REQUIRE(info->pfSymSetOptions != nullptr);
+        REQUIRE(info->pfSymGetOptions != nullptr);
+        REQUIRE(info->pfSymLoadModule64 != nullptr);
+        REQUIRE(info->pfSymGetModuleInfo64 != nullptr);
+        REQUIRE(info->pfSymFromName != nullptr);
     }
 }
 
@@ -149,40 +159,40 @@ TEST_CASE("DetourFindFunction", "[module]")
     {
         SetLastError(NO_ERROR);
 
-        auto func = DetourFindFunction(nullptr, nullptr);
+        auto func{ DetourFindFunction(nullptr, nullptr) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_PARAMETER );
-        REQUIRE( func == nullptr );
+        REQUIRE(GetLastError() == ERROR_INVALID_PARAMETER);
+        REQUIRE(func == nullptr);
     }
 
     SECTION("Passing nullptr for function, results in nullptr")
     {
         SetLastError(NO_ERROR);
 
-        auto func = DetourFindFunction("ntdll.dll", nullptr);
+        auto func{ DetourFindFunction("ntdll.dll", nullptr) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_PARAMETER );
-        REQUIRE( func == nullptr );
+        REQUIRE(GetLastError() == ERROR_INVALID_PARAMETER);
+        REQUIRE(func == nullptr);
     }
 
     SECTION("Passing nullptr for module, results in nullptr")
     {
         SetLastError(NO_ERROR);
 
-        auto func = DetourFindFunction(nullptr, "FunctionThatDoesntExist");
+        auto func{ DetourFindFunction(nullptr, "FunctionThatDoesntExist") };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_PARAMETER );
-        REQUIRE( func == nullptr );
+        REQUIRE(GetLastError() == ERROR_INVALID_PARAMETER);
+        REQUIRE(func == nullptr);
     }
 
     SECTION("Finding ntdll export is successful")
     {
         SetLastError(NO_ERROR);
 
-        auto func = DetourFindFunction("ntdll.dll", "NtDeviceIoControlFile");
+        auto func{ DetourFindFunction("ntdll.dll", "NtDeviceIoControlFile") };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( func != nullptr );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(func != nullptr);
     }
 }
 
@@ -192,30 +202,30 @@ TEST_CASE("DetourGetContainingModule", "[module]")
     {
         SetLastError(NO_ERROR);
 
-        auto mod = DetourGetContainingModule(nullptr);
+        auto mod{ DetourGetContainingModule(nullptr) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT );
-        REQUIRE( mod == nullptr );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE(mod == nullptr);
     }
 
     SECTION("Passing GetCommandLineW, results in kernel32 HMODULE")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto mod = DetourGetContainingModule(GetCommandLineW);
+        auto mod{ DetourGetContainingModule(FunctionPointerToPvoid(GetCommandLineW)) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( mod == LoadLibraryW(L"kernel32.dll") );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(mod == LoadLibraryW(L"kernel32.dll"));
     }
 
     SECTION("Passing own function, results in own HMODULE")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto mod = DetourGetContainingModule(NoopFunction);
+        auto mod{ DetourGetContainingModule(FunctionPointerToPvoid(NoopFunction)) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( mod == reinterpret_cast<HMODULE>(&__ImageBase) );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(mod == reinterpret_cast<HMODULE>(&__ImageBase));
     }
 }
 
@@ -225,52 +235,52 @@ TEST_CASE("DetourGetEntyPoint", "[module]")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto entry = DetourGetEntryPoint(nullptr);
+        auto entry{ DetourGetEntryPoint(nullptr) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( EquivalentFunctions( entry, mainCRTStartup ) );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(EquivalentFunctions(entry, FunctionPointerToPvoid(mainCRTStartup)));
     }
 
     SECTION("Passing nullptr, equals executing image")
     {
-        REQUIRE( DetourGetEntryPoint(nullptr) ==
-                 DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase)) );
+        REQUIRE(DetourGetEntryPoint(nullptr) ==
+                DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase)));
     }
 
     SECTION("Passing ImageBase, results in CRT main")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto entry = DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase));
+        auto entry{ DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase)) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( EquivalentFunctions( entry, mainCRTStartup ) );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(EquivalentFunctions(entry, FunctionPointerToPvoid(mainCRTStartup)));
     }
 
     SECTION("Corrupt image DOS header magic, results in bad exe format error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyDosMagic(0xDEAD);
+        corruptor.ModifyDosMagic(0xDEADU);
 
         SetLastError(NO_ERROR);
 
-        auto entry = DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase));
+        auto entry{ DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase)) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT );
-        REQUIRE( entry == nullptr );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE(entry == nullptr);
     }
 
     SECTION("Corrupt image NT header signature, results in invalid signature error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyNtSignature(0xDEADBEEF);
+        corruptor.ModifyNtSignature(0xDEADBEEFU);
 
         SetLastError(NO_ERROR);
 
-        auto entry = DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase));
+        auto entry{ DetourGetEntryPoint(reinterpret_cast<HMODULE>(&__ImageBase)) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_EXE_SIGNATURE );
-        REQUIRE( entry == nullptr );
+        REQUIRE(GetLastError() == ERROR_INVALID_EXE_SIGNATURE);
+        REQUIRE(entry == nullptr);
     }
 }
 
@@ -280,52 +290,52 @@ TEST_CASE("DetourGetModuleSize", "[module]")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto size = DetourGetModuleSize(nullptr);
+        auto size{ DetourGetModuleSize(nullptr) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( size > 0 );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(size > 0);
     }
 
     SECTION("Passing stack, results in error")
     {
         SetLastError(NO_ERROR);
 
-        int value;
-        auto size = DetourGetModuleSize(reinterpret_cast<HMODULE>(&value));
+        int value{};
+        auto size{ DetourGetModuleSize(reinterpret_cast<HMODULE>(&value)) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT);
-        REQUIRE( size == 0 );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE(size == 0U);
     }
 
     SECTION("Passing nullptr, equals executing image")
     {
-        REQUIRE( DetourGetModuleSize(nullptr) ==
-                 DetourGetModuleSize(reinterpret_cast<HMODULE>(&__ImageBase)) );
+        REQUIRE(DetourGetModuleSize(nullptr) ==
+                DetourGetModuleSize(reinterpret_cast<HMODULE>(&__ImageBase)));
     }
 
     SECTION("Corrupt image DOS header magic, results in bad exe format error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyDosMagic(0xDEAD);
+        corruptor.ModifyDosMagic(0xDEADU);
 
         SetLastError(NO_ERROR);
 
-        auto size = DetourGetModuleSize(reinterpret_cast<HMODULE>(&__ImageBase));
+        auto size{ DetourGetModuleSize(reinterpret_cast<HMODULE>(&__ImageBase)) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT );
-        REQUIRE( size == 0 );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE(size == 0U);
     }
 
     SECTION("Corrupt image NT header signature, results in invalid signature error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyNtSignature(0xDEADBEEF);
+        corruptor.ModifyNtSignature(0xDEADBEEFU);
 
         SetLastError(NO_ERROR);
 
-        auto size = DetourGetModuleSize(reinterpret_cast<HMODULE>(&__ImageBase));
-        REQUIRE( GetLastError() == ERROR_INVALID_EXE_SIGNATURE );
-        REQUIRE( size == 0 );
+        auto size{ DetourGetModuleSize(reinterpret_cast<HMODULE>(&__ImageBase)) };
+        REQUIRE(GetLastError() == ERROR_INVALID_EXE_SIGNATURE);
+        REQUIRE(size == 0U);
     }
 }
 
@@ -335,57 +345,53 @@ TEST_CASE("DetourEnumerateModules", "[module]")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto mod = DetourEnumerateModules(nullptr);
+        auto mod{ DetourEnumerateModules(nullptr) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( mod != NULL );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(mod != nullptr);
     }
 
     SECTION("Passing stack, results in module")
     {
         SetLastError(NO_ERROR);
 
-        int value;
-        auto mod = DetourEnumerateModules(reinterpret_cast<HMODULE>(&value));
+        int value{};
+        auto mod{ DetourEnumerateModules(reinterpret_cast<HMODULE>(&value)) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( mod != NULL );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(mod != nullptr);
     }
 }
 
 // Export test function, only used for test assertions.
 //
-__declspec(dllexport) void TestFunctionExport() { }
+__declspec(dllexport) void TestFunctionExport() {}
 
 // Context object passed to DetourEnumerateExport(..)
 //
 struct EnumerateExportsTestContext
 {
-    // Number of exports 
+    // Number of exports
     //
-    int ExportCount { 0 };
+    int ExportCount{ 0 };
 
     // If the 'TestFunctionExport' export exists in the module.
     //
-    bool ExportFound { false };
+    bool ExportFound{ false };
 };
 
 // Callback for each modue enumerated with DetourEnumerateExport(..)
 //
 BOOL CALLBACK ExportCallback(
     _In_opt_ PVOID pContext,
-    _In_ ULONG nOrdinal,
+    [[maybe_unused]] _In_ ULONG nOrdinal,
     _In_opt_ LPCSTR pszSymbol,
-    _In_opt_ PVOID pbTarget)
+    [[maybe_unused]] _In_opt_ PVOID pbTarget)
 {
-    (void)pContext;
-    (void)pbTarget;
-    (void)nOrdinal;
+    EnumerateExportsTestContext* context{
+        reinterpret_cast<EnumerateExportsTestContext*>(pContext) };
 
-    EnumerateExportsTestContext* context =
-        reinterpret_cast<EnumerateExportsTestContext*>(pContext);
-
-    context->ExportCount++;
+    ++context->ExportCount;
 
     context->ExportFound |= Catch::contains(pszSymbol, "TestFunctionExport");
 
@@ -398,82 +404,82 @@ TEST_CASE("DetourEnumerateExports", "[module]")
     {
         SetLastError(NO_ERROR);
 
-        auto success = DetourEnumerateExports(nullptr, nullptr, nullptr);
+        auto success{ DetourEnumerateExports(nullptr, nullptr, nullptr) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_PARAMETER );
-        REQUIRE_FALSE( success );
+        REQUIRE(GetLastError() == ERROR_INVALID_PARAMETER);
+        REQUIRE_FALSE(success);
     }
 
     SECTION("Passing nullptr for just the module, resolves export in current modulee.")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        EnumerateExportsTestContext context {};
-        auto success = DetourEnumerateExports(nullptr, &context, ExportCallback);
+        EnumerateExportsTestContext context{};
+        auto success{ DetourEnumerateExports(nullptr, &context, ExportCallback) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( success );
-        REQUIRE( context.ExportCount == 1 );
-        REQUIRE( context.ExportFound );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(success);
+        REQUIRE(context.ExportCount == 1);
+        REQUIRE(context.ExportFound);
     }
 
     SECTION("Passing current module, resolves export correctly.")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        EnumerateExportsTestContext context {};
-        auto mod = reinterpret_cast<HMODULE>(&__ImageBase);
-        auto success = DetourEnumerateExports(mod, &context, ExportCallback);
+        EnumerateExportsTestContext context{};
+        auto mod{ reinterpret_cast<HMODULE>(&__ImageBase) };
+        auto success{ DetourEnumerateExports(mod, &context, ExportCallback) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( success );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(success);
 
-        REQUIRE( context.ExportCount == 1 );
-        REQUIRE( context.ExportFound );
+        REQUIRE(context.ExportCount == 1);
+        REQUIRE(context.ExportFound);
     }
 
     SECTION("Passing stack, results in error")
     {
         SetLastError(NO_ERROR);
 
-        int value;
-        auto mod = reinterpret_cast<HMODULE>(&value);
+        int value{};
+        auto mod{ reinterpret_cast<HMODULE>(&value) };
 
-        EnumerateExportsTestContext context {};
-        auto success = DetourEnumerateExports(mod, &context, ExportCallback);
+        EnumerateExportsTestContext context{};
+        auto success{ DetourEnumerateExports(mod, &context, ExportCallback) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT);
-        REQUIRE_FALSE( success );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE_FALSE(success);
     }
 
     SECTION("Corrupt image DOS header magic, results in bad exe format error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyDosMagic(0xDEAD);
+        corruptor.ModifyDosMagic(0xDEADU);
 
         SetLastError(NO_ERROR);
 
-        EnumerateExportsTestContext context {};
-        auto mod = reinterpret_cast<HMODULE>(&__ImageBase);
-        auto success = DetourEnumerateExports(mod, &context, ExportCallback);
+        EnumerateExportsTestContext context{};
+        auto mod{ reinterpret_cast<HMODULE>(&__ImageBase) };
+        auto success{ DetourEnumerateExports(mod, &context, ExportCallback) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT );
-        REQUIRE_FALSE( success );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE_FALSE(success);
     }
 
     SECTION("Corrupt image NT header signature, results in invalid signature error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyNtSignature(0xDEADBEEF);
+        corruptor.ModifyNtSignature(0xDEADBEEFU);
 
         SetLastError(NO_ERROR);
 
-        EnumerateExportsTestContext context {};
-        auto mod = reinterpret_cast<HMODULE>(&__ImageBase);
-        auto success = DetourEnumerateExports(mod, &context, ExportCallback);
+        EnumerateExportsTestContext context{};
+        auto mod{ reinterpret_cast<HMODULE>(&__ImageBase) };
+        auto success{ DetourEnumerateExports(mod, &context, ExportCallback) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_EXE_SIGNATURE );
-        REQUIRE_FALSE( success );
+        REQUIRE(GetLastError() == ERROR_INVALID_EXE_SIGNATURE);
+        REQUIRE_FALSE(success);
     }
 }
 
@@ -483,30 +489,31 @@ struct EnumerateImportsTestContext
 {
     // Number of imports
     //
-    int ImportCount { 0 };
+    int ImportCount{ 0 };
 
     // If the 'TestFunctionExport' export exists in the module.
     //
-    bool ImportModuleFound { false };
+    bool ImportModuleFound{ false };
 
     // Number of imports
     //
-    int ImportFuncCount { 0 };
+    int ImportFuncCount{ 0 };
 
     // If the 'TestFunctionExport' export exists in the module.
     //
-    bool ImportFuncFound { false };
+    bool ImportFuncFound{ false };
 };
 
 // Callback for each module enumerated with DetourEnumerateImports(..)
 //
 BOOL WINAPI ImportFileCallback(PVOID pContext, HMODULE, PCSTR pszFile)
 {
-    EnumerateImportsTestContext* context =
-        reinterpret_cast<EnumerateImportsTestContext*>(pContext);
+    EnumerateImportsTestContext* context{
+        reinterpret_cast<EnumerateImportsTestContext*>(pContext) };
 
-    context->ImportCount++;
-    if (pszFile != NULL) {
+    ++context->ImportCount;
+    if (pszFile != nullptr)
+    {
         context->ImportModuleFound |= Catch::contains(pszFile, "ntdll");
     }
 
@@ -516,19 +523,16 @@ BOOL WINAPI ImportFileCallback(PVOID pContext, HMODULE, PCSTR pszFile)
 // Callback for each function enumerated with DetourEnumerateImports(..)
 //
 BOOL WINAPI ImportFuncCallback(_In_opt_ PVOID pContext,
-                               _In_ DWORD nOrdinal,
-                               _In_opt_ LPCSTR pszFunc,
-                               _In_opt_ PVOID pvFunc)
+                               [[maybe_unused]] _In_ DWORD nOrdinal,
+                               [[maybe_unused]] _In_opt_ LPCSTR pszFunc,
+                               [[maybe_unused]] _In_opt_ PVOID pvFunc)
 {
-    UNREFERENCED_PARAMETER(nOrdinal);
-    UNREFERENCED_PARAMETER(pszFunc);
-    UNREFERENCED_PARAMETER(pvFunc);
 
-    EnumerateImportsTestContext* context =
-        reinterpret_cast<EnumerateImportsTestContext*>(pContext);
+    EnumerateImportsTestContext* context{
+        reinterpret_cast<EnumerateImportsTestContext*>(pContext) };
 
-    context->ImportFuncCount++;
- 
+    ++context->ImportFuncCount;
+
     return TRUE;
 }
 
@@ -538,51 +542,51 @@ TEST_CASE("DetourEnumerateImports", "[module]")
     {
         SetLastError(NO_ERROR);
 
-        auto success = DetourEnumerateImports(nullptr, nullptr, nullptr, nullptr);
+        auto success{ DetourEnumerateImports(nullptr, nullptr, nullptr, nullptr) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_PARAMETER );
-        REQUIRE_FALSE( success );
+        REQUIRE(GetLastError() == ERROR_INVALID_PARAMETER);
+        REQUIRE_FALSE(success);
     }
 
     SECTION("Passing nullptr for module callback, results in invalid parameter.")
     {
         SetLastError(NO_ERROR);
 
-        EnumerateImportsTestContext context {};
-        auto success = DetourEnumerateImports(nullptr, &context, ImportFileCallback, nullptr);
+        EnumerateImportsTestContext context{};
+        auto success{ DetourEnumerateImports(nullptr, &context, ImportFileCallback, nullptr) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_PARAMETER );
-        REQUIRE_FALSE( success );
-        REQUIRE( context.ImportCount == 0 );
-        REQUIRE_FALSE( context.ImportModuleFound );
+        REQUIRE(GetLastError() == ERROR_INVALID_PARAMETER);
+        REQUIRE_FALSE(success);
+        REQUIRE(context.ImportCount == 0);
+        REQUIRE_FALSE(context.ImportModuleFound);
     }
 
     SECTION("Passing nullptr for function callback, resolves in invalid parameter.")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        EnumerateImportsTestContext context {};
-        auto success = DetourEnumerateImports(nullptr, &context, nullptr, ImportFuncCallback);
+        EnumerateImportsTestContext context{};
+        auto success{ DetourEnumerateImports(nullptr, &context, nullptr, ImportFuncCallback) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_PARAMETER );
-        REQUIRE_FALSE( success );
+        REQUIRE(GetLastError() == ERROR_INVALID_PARAMETER);
+        REQUIRE_FALSE(success);
 
-        REQUIRE( context.ImportFuncCount == 0 );
-        REQUIRE_FALSE( context.ImportFuncFound );
+        REQUIRE(context.ImportFuncCount == 0);
+        REQUIRE_FALSE(context.ImportFuncFound);
     }
 
     SECTION("The context transferred during the input parameter is the same as the context parsed in the callback.")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        EnumerateImportsTestContext context {};
-        auto success = DetourEnumerateImports(NULL, &context, ImportFileCallback, ImportFuncCallback);
+        EnumerateImportsTestContext context{};
+        auto success{ DetourEnumerateImports(nullptr, &context, ImportFileCallback, ImportFuncCallback) };
 
-        REQUIRE( GetLastError() == 0 );
-        REQUIRE( success );
+        REQUIRE(GetLastError() == 0);
+        REQUIRE(success);
 
-        REQUIRE( context.ImportFuncCount != 0 );
-        REQUIRE( context.ImportCount != 0 );
+        REQUIRE(context.ImportFuncCount != 0);
+        REQUIRE(context.ImportCount != 0);
     }
 }
 
@@ -592,75 +596,75 @@ TEST_CASE("DetourGetSizeOfPayloads", "[module]")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto size = DetourGetSizeOfPayloads(nullptr);
+        auto size{ DetourGetSizeOfPayloads(nullptr) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( size == sizeof(CPrivateStuff) );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(size == sizeof(CPrivateStuff));
     }
 
     SECTION("Passing nullptr is the same as current module.")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        auto mod = reinterpret_cast<HMODULE>(&__ImageBase);
+        auto mod{ reinterpret_cast<HMODULE>(&__ImageBase) };
 
-        auto nullSize = DetourGetSizeOfPayloads(nullptr);
-        auto modSize = DetourGetSizeOfPayloads(mod);
+        auto nullSize{ DetourGetSizeOfPayloads(nullptr) };
+        auto modSize{ DetourGetSizeOfPayloads(mod) };
 
-        REQUIRE( modSize == nullSize );
+        REQUIRE(modSize == nullSize);
     }
 
     SECTION("Passing a module with no payload, results in exe marked invalid.")
     {
-        auto mod = GetModuleHandleW(L"ntdll.dll");
+        auto mod{ GetModuleHandleW(L"ntdll.dll") };
 
         SetLastError(NO_ERROR);
 
-        auto size = DetourGetSizeOfPayloads(mod);
+        auto size{ DetourGetSizeOfPayloads(mod) };
 
-        REQUIRE( GetLastError() == ERROR_EXE_MARKED_INVALID );
-        REQUIRE( size == 0 );
+        REQUIRE(GetLastError() == ERROR_EXE_MARKED_INVALID);
+        REQUIRE(size == 0U);
     }
 
     SECTION("Passing stack, results in error")
     {
         SetLastError(NO_ERROR);
 
-        int value;
-        auto mod = reinterpret_cast<HMODULE>(&value);
+        int value{};
+        auto mod{ reinterpret_cast<HMODULE>(&value) };
 
-        auto size = DetourGetSizeOfPayloads(mod);
+        auto size{ DetourGetSizeOfPayloads(mod) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT );
-        REQUIRE( size == 0 );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE(size == 0U);
     }
 
     SECTION("Corrupt image DOS header magic, results in bad exe format error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyDosMagic(0xDEAD);
+        corruptor.ModifyDosMagic(0xDEADU);
 
         SetLastError(NO_ERROR);
 
-        auto mod = reinterpret_cast<HMODULE>(&__ImageBase);
-        auto size = DetourGetSizeOfPayloads(mod);
+        auto mod{ reinterpret_cast<HMODULE>(&__ImageBase) };
+        auto size{ DetourGetSizeOfPayloads(mod) };
 
-        REQUIRE( GetLastError() == ERROR_BAD_EXE_FORMAT );
-        REQUIRE( size == 0 );
+        REQUIRE(GetLastError() == ERROR_BAD_EXE_FORMAT);
+        REQUIRE(size == 0U);
     }
 
     SECTION("Corrupt image NT header signature, results in invalid signature error")
     {
         ImageCorruptor corruptor(&__ImageBase);
-        corruptor.ModifyNtSignature(0xDEADBEEF);
+        corruptor.ModifyNtSignature(0xDEADBEEFU);
 
         SetLastError(NO_ERROR);
 
-        auto mod = reinterpret_cast<HMODULE>(&__ImageBase);
-        auto size = DetourGetSizeOfPayloads(mod);
+        auto mod{ reinterpret_cast<HMODULE>(&__ImageBase) };
+        auto size{ DetourGetSizeOfPayloads(mod) };
 
-        REQUIRE( GetLastError() == ERROR_INVALID_EXE_SIGNATURE );
-        REQUIRE( size == 0 );
+        REQUIRE(GetLastError() == ERROR_INVALID_EXE_SIGNATURE);
+        REQUIRE(size == 0U);
     }
 }
 
@@ -670,32 +674,32 @@ TEST_CASE("DetourFindPayload", "[module]")
     {
         SetLastError(NO_ERROR);
 
-        HMODULE module {};
-        GUID guid {};
-        DWORD data {};
+        HMODULE module{};
+        const GUID guid{};
+        DWORD data{};
 
-        auto payload = DetourFindPayload(module, guid, &data);
+        auto payload{ DetourFindPayload(module, guid, &data) };
 
-        REQUIRE( payload == nullptr );
-        REQUIRE( data == 0 );
-        REQUIRE( GetLastError() == ERROR_INVALID_HANDLE );
+        REQUIRE(payload == nullptr);
+        REQUIRE(data == 0U);
+        REQUIRE(GetLastError() == ERROR_INVALID_HANDLE);
     }
 
     SECTION("Passing nullptr for module with correct GUID, is successful.")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        HMODULE module {};
-        DWORD data {};
+        HMODULE module{};
+        DWORD data{};
 
-        auto payload = DetourFindPayload(module, TEST_PAYLOAD_GUID, &data);
+        auto payload{ DetourFindPayload(module, TEST_PAYLOAD_GUID, &data) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( payload != nullptr );
-        REQUIRE( data == TEST_PAYLOAD_SIZE );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(payload != nullptr);
+        REQUIRE(data == TEST_PAYLOAD_SIZE);
 
-        char* szPayloadMessage = reinterpret_cast<char*>(payload);
-        REQUIRE_THAT( szPayloadMessage, Catch::Matchers::Contains("123") );
+        char* szPayloadMessage{ reinterpret_cast<char*>(payload) };
+        REQUIRE_THAT(szPayloadMessage, Catch::Matchers::Contains("123"));
     }
 }
 
@@ -705,50 +709,52 @@ TEST_CASE("DetourFindPayloadEx", "[module]")
     {
         SetLastError(NO_ERROR);
 
-        GUID guid {};
-        DWORD data {};
-        auto payload = DetourFindPayloadEx(guid, &data);
+        const GUID guid{};
+        DWORD data{};
+        auto payload{ DetourFindPayloadEx(guid, &data) };
 
-        REQUIRE( payload == nullptr );
-        REQUIRE( data == 0 );
+        REQUIRE(payload == nullptr);
+        REQUIRE(data == 0U);
 
         // This returns different values on different versions of windows.
         //
-        REQUIRE( (GetLastError() == ERROR_MOD_NOT_FOUND || GetLastError() == ERROR_INVALID_HANDLE) );
+        REQUIRE(((GetLastError() == ERROR_MOD_NOT_FOUND) || (GetLastError() == ERROR_INVALID_HANDLE)));
     }
 
     SECTION("Finding module with correct GUID, is successful.")
     {
         SetLastError(ERROR_INVALID_HANDLE);
 
-        DWORD data {};
-        auto payload = DetourFindPayloadEx(TEST_PAYLOAD_GUID, &data);
+        DWORD data{};
+        auto payload{ DetourFindPayloadEx(TEST_PAYLOAD_GUID, &data) };
 
-        REQUIRE( GetLastError() == NO_ERROR );
-        REQUIRE( payload != nullptr );
-        REQUIRE( data == TEST_PAYLOAD_SIZE );
+        REQUIRE(GetLastError() == NO_ERROR);
+        REQUIRE(payload != nullptr);
+        REQUIRE(data == TEST_PAYLOAD_SIZE);
 
-        char* szPayloadMessage = reinterpret_cast<char*>(payload);
-        REQUIRE_THAT( szPayloadMessage, Catch::Matchers::Contains("123") );
+        char* szPayloadMessage{ reinterpret_cast<char*>(payload) };
+        REQUIRE_THAT(szPayloadMessage, Catch::Matchers::Contains("123"));
     }
 }
 
 TEST_CASE("DetourCopyPayloadToProcessEx", "[module]")
 {
     // {44FA1CE0-1DA5-4AFC-946E-F96890C38673}
-    static constexpr GUID guid = { 0x44fa1ce0, 0x1da5, 0x4afc, { 0x94, 0x6e, 0xf9, 0x68, 0x90, 0xc3, 0x86, 0x73 } };
-    static constexpr std::uint32_t data = 0xDEADBEEF;
+    static constexpr GUID guid{
+        0x44fa1ce0U, 0x1da5U, 0x4afcU, { 0x94U, 0x6eU, 0xf9U, 0x68U, 0x90U, 0xc3U, 0x86U, 0x73U }
+    };
+    static constexpr std::uint32_t data{ 0xDEADBEEFU };
 
     SECTION("Passing NULL process handle, results in error")
     {
-        const auto ptr = DetourCopyPayloadToProcessEx(NULL, guid, &data, sizeof(data));
+        const auto ptr{ DetourCopyPayloadToProcessEx(nullptr, guid, &data, sizeof(data)) };
         REQUIRE(GetLastError() == ERROR_INVALID_HANDLE);
         REQUIRE(ptr == nullptr);
     }
 
     SECTION("Writing to own process, results in valid pointer")
     {
-        const auto ptr = reinterpret_cast<std::uint32_t*>(DetourCopyPayloadToProcessEx(GetCurrentProcess(), guid, &data, sizeof(data)));
+        const auto ptr{ reinterpret_cast<std::uint32_t*>(DetourCopyPayloadToProcessEx(GetCurrentProcess(), guid, &data, sizeof(data))) };
         REQUIRE(GetLastError() == NO_ERROR);
         REQUIRE(*ptr == data);
     }
@@ -759,7 +765,7 @@ TEST_CASE("DetourCopyPayloadToProcessEx", "[module]")
         TerminateOnScopeExit process{};
         REQUIRE(SUCCEEDED(CreateSuspendedCopy(process)));
 
-        const auto ptr = DetourCopyPayloadToProcessEx(process.information.hProcess, guid, &data, sizeof(data));
+        const auto ptr{ DetourCopyPayloadToProcessEx(process.information.hProcess, guid, &data, sizeof(data)) };
         REQUIRE(GetLastError() == NO_ERROR);
         REQUIRE(ptr != nullptr);
 
@@ -773,7 +779,7 @@ TEST_CASE("DetourFindRemotePayload", "[module]")
 {
     SECTION("Passing NULL process handle, results in error")
     {
-        const auto ptr = DetourFindRemotePayload(NULL, TEST_PAYLOAD_GUID, nullptr);
+        const auto ptr{ DetourFindRemotePayload(nullptr, TEST_PAYLOAD_GUID, nullptr) };
         REQUIRE(GetLastError() == ERROR_INVALID_HANDLE);
         REQUIRE(ptr == nullptr);
     }
@@ -782,7 +788,7 @@ TEST_CASE("DetourFindRemotePayload", "[module]")
     {
         const GUID guid{};
 
-        const auto ptr = DetourFindRemotePayload(GetCurrentProcess(), guid, nullptr);
+        const auto ptr{ DetourFindRemotePayload(GetCurrentProcess(), guid, nullptr) };
         REQUIRE(GetLastError() == ERROR_MOD_NOT_FOUND);
         REQUIRE(ptr == nullptr);
     }
@@ -794,20 +800,20 @@ TEST_CASE("DetourFindRemotePayload", "[module]")
         REQUIRE(SUCCEEDED(CreateSuspendedCopy(process)));
 
         const GUID guid{};
-        const auto ptr = DetourFindRemotePayload(process.information.hProcess, guid, nullptr);
+        const auto ptr{ DetourFindRemotePayload(process.information.hProcess, guid, nullptr) };
         REQUIRE(GetLastError() == ERROR_MOD_NOT_FOUND);
         REQUIRE(ptr == nullptr);
     }
 
     SECTION("Finding valid GUID from own process, results in valid pointer")
     {
-        DWORD size = 0;
-        const auto ptr = reinterpret_cast<std::uint32_t*>(DetourFindRemotePayload(GetCurrentProcess(), TEST_PAYLOAD_GUID, &size));
+        DWORD size{ 0U };
+        const auto ptr{ reinterpret_cast<std::uint32_t*>(DetourFindRemotePayload(GetCurrentProcess(), TEST_PAYLOAD_GUID, &size)) };
         REQUIRE(GetLastError() == NO_ERROR);
         REQUIRE(ptr != nullptr);
         REQUIRE(size == TEST_PAYLOAD_SIZE);
 
-        char* szPayloadMessage = reinterpret_cast<char*>(ptr);
+        char* szPayloadMessage{ reinterpret_cast<char*>(ptr) };
         REQUIRE_THAT(szPayloadMessage, Catch::Matchers::Contains("123"));
     }
 
@@ -817,17 +823,17 @@ TEST_CASE("DetourFindRemotePayload", "[module]")
         TerminateOnScopeExit process{};
         REQUIRE(SUCCEEDED(CreateSuspendedCopy(process)));
 
-        DWORD size = 0;
-        const auto ptr = DetourFindRemotePayload(process.information.hProcess, TEST_PAYLOAD_GUID, &size);
+        DWORD size{ 0U };
+        const auto ptr{ DetourFindRemotePayload(process.information.hProcess, TEST_PAYLOAD_GUID, &size) };
         REQUIRE(GetLastError() == NO_ERROR);
         REQUIRE(ptr != nullptr);
         REQUIRE(size == TEST_PAYLOAD_SIZE);
 
-        SIZE_T bytesRead = 0;
-        char szPayloadMessage[TEST_PAYLOAD_SIZE];
-        REQUIRE(ReadProcessMemory(process.information.hProcess, ptr, &szPayloadMessage, TEST_PAYLOAD_SIZE, &bytesRead));
+        SIZE_T bytesRead{ 0U };
+        std::array<char, TEST_PAYLOAD_SIZE> szPayloadMessage{};
+        REQUIRE(ReadProcessMemory(process.information.hProcess, ptr, szPayloadMessage.data(), TEST_PAYLOAD_SIZE, &bytesRead));
         REQUIRE(bytesRead == TEST_PAYLOAD_SIZE);
-        REQUIRE_THAT(szPayloadMessage, Catch::Matchers::Contains("123"));
+        REQUIRE_THAT(szPayloadMessage.data(), Catch::Matchers::Contains("123"));
     }
 }
 
@@ -843,29 +849,29 @@ TEST_CASE("DetourRestoreAfterWithEx", "[module]")
 
 // Define the import symbol so that we can get the address of the IAT entry for a static import
 #pragma warning(push)
-#pragma warning(disable:4483) // disable warning/error about __identifier(<string>)
+#pragma warning(disable : 4483) // disable warning/error about __identifier(<string>)
 #if defined(_X86_)
-#define __imp_SetLastError      __identifier("_imp__SetLastError@4")
+#define __imp_SetLastError __identifier("_imp__SetLastError@4")
 #elif defined(_ARM64EC_)
 // In Arm64EC binaries, __imp_aux_foo points the primary IAT entry
 // for foo, and __imp_foo points to the auxiliary IAT entry for foo.
-#define __imp_SetLastError      __identifier("__imp_aux_SetLastError")
+#define __imp_SetLastError __identifier("__imp_aux_SetLastError")
 #endif
 
-extern "C" extern void *__imp_SetLastError;
+extern "C" void* __imp_SetLastError;
 
 TEST_CASE("DetourIsFunctionImported", "[module]")
 {
     SECTION("Passing NULL code pointer, results in false")
     {
-        REQUIRE(!DetourIsFunctionImported(NULL, reinterpret_cast<PBYTE>(&__imp_SetLastError)));
+        REQUIRE(!DetourIsFunctionImported(nullptr, reinterpret_cast<PBYTE>(&__imp_SetLastError)));
     }
-    
+
     SECTION("Passing NULL target, results in false")
     {
-        REQUIRE(!DetourIsFunctionImported(reinterpret_cast<PBYTE>(&__ImageBase), NULL));
+        REQUIRE(!DetourIsFunctionImported(reinterpret_cast<PBYTE>(&__ImageBase), nullptr));
     }
-    
+
     SECTION("Passing imported function, results in true")
     {
         REQUIRE(DetourIsFunctionImported(reinterpret_cast<PBYTE>(&__ImageBase), reinterpret_cast<PBYTE>(&__imp_SetLastError)));

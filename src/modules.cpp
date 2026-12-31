@@ -13,7 +13,10 @@
 #define DETOURS_INTERNAL
 #include "detours.h"
 
-#if DETOURS_VERSION != 0x4c0c1   // 0xMAJORcMINORcPATCH
+#include <array>
+#include <cstring>
+
+#if DETOURS_VERSION != 0x4c0c1U // 0xMAJORcMINORcPATCH
 #error detours.h version mismatch
 #endif
 
@@ -22,22 +25,24 @@
 
 //////////////////////////////////////////////////////////////////////////////
 //
-const GUID DETOUR_EXE_RESTORE_GUID = {
-    0xbda26f34, 0xbc82, 0x4829,
-    { 0x9e, 0x64, 0x74, 0x2c, 0x4, 0xc8, 0x4f, 0xa0 } };
+const GUID DETOUR_EXE_RESTORE_GUID{
+    0xbda26f34U, 0xbc82U, 0x4829U, { 0x9eU, 0x64U, 0x74U, 0x2cU, 0x4U, 0xc8U, 0x4fU, 0xa0U }
+};
 
 //////////////////////////////////////////////////////////////////////////////
 //
 PDETOUR_SYM_INFO DetourLoadImageHlp(VOID)
 {
     static DETOUR_SYM_INFO symInfo;
-    static PDETOUR_SYM_INFO pSymInfo = NULL;
-    static BOOL failed = false;
+    static PDETOUR_SYM_INFO pSymInfo{ nullptr };
+    static BOOL failed{ false };
 
-    if (failed) {
-        return NULL;
+    if (failed)
+    {
+        return nullptr;
     }
-    if (pSymInfo != NULL) {
+    if (pSymInfo != nullptr)
+    {
         return pSymInfo;
     }
 
@@ -55,63 +60,62 @@ PDETOUR_SYM_INFO DetourLoadImageHlp(VOID)
     symInfo.hProcess = GetCurrentProcess();
 #endif
 
-    symInfo.hDbgHelp = LoadLibraryExW(L"dbghelp.dll", NULL, 0);
-    if (symInfo.hDbgHelp == NULL) {
-      abort:
+    symInfo.hDbgHelp = LoadLibraryExW(L"dbghelp.dll", nullptr, 0);
+    if (symInfo.hDbgHelp == nullptr)
+    {
+    abort:
         failed = true;
-        if (symInfo.hDbgHelp != NULL) {
+        if (symInfo.hDbgHelp != nullptr)
+        {
             FreeLibrary(symInfo.hDbgHelp);
         }
-        symInfo.pfImagehlpApiVersionEx = NULL;
-        symInfo.pfSymInitialize = NULL;
-        symInfo.pfSymSetOptions = NULL;
-        symInfo.pfSymGetOptions = NULL;
-        symInfo.pfSymLoadModule64 = NULL;
-        symInfo.pfSymGetModuleInfo64 = NULL;
-        symInfo.pfSymFromName = NULL;
-        return NULL;
+        symInfo.pfImagehlpApiVersionEx = nullptr;
+        symInfo.pfSymInitialize = nullptr;
+        symInfo.pfSymSetOptions = nullptr;
+        symInfo.pfSymGetOptions = nullptr;
+        symInfo.pfSymLoadModule64 = nullptr;
+        symInfo.pfSymGetModuleInfo64 = nullptr;
+        symInfo.pfSymFromName = nullptr;
+        return nullptr;
     }
 
-    symInfo.pfImagehlpApiVersionEx
-        = (PF_ImagehlpApiVersionEx)GetProcAddress(symInfo.hDbgHelp,
-                                                  "ImagehlpApiVersionEx");
-    symInfo.pfSymInitialize
-        = (PF_SymInitialize)GetProcAddress(symInfo.hDbgHelp, "SymInitialize");
-    symInfo.pfSymSetOptions
-        = (PF_SymSetOptions)GetProcAddress(symInfo.hDbgHelp, "SymSetOptions");
-    symInfo.pfSymGetOptions
-        = (PF_SymGetOptions)GetProcAddress(symInfo.hDbgHelp, "SymGetOptions");
-    symInfo.pfSymLoadModule64
-        = (PF_SymLoadModule64)GetProcAddress(symInfo.hDbgHelp, "SymLoadModule64");
-    symInfo.pfSymGetModuleInfo64
-        = (PF_SymGetModuleInfo64)GetProcAddress(symInfo.hDbgHelp, "SymGetModuleInfo64");
-    symInfo.pfSymFromName
-        = (PF_SymFromName)GetProcAddress(symInfo.hDbgHelp, "SymFromName");
+    symInfo.pfImagehlpApiVersionEx = reinterpret_cast<PF_ImagehlpApiVersionEx>(GetProcAddress(symInfo.hDbgHelp,
+                                                                                              "ImagehlpApiVersionEx"));
+    symInfo.pfSymInitialize = reinterpret_cast<PF_SymInitialize>(GetProcAddress(symInfo.hDbgHelp, "SymInitialize"));
+    symInfo.pfSymSetOptions = reinterpret_cast<PF_SymSetOptions>(GetProcAddress(symInfo.hDbgHelp, "SymSetOptions"));
+    symInfo.pfSymGetOptions = reinterpret_cast<PF_SymGetOptions>(GetProcAddress(symInfo.hDbgHelp, "SymGetOptions"));
+    symInfo.pfSymLoadModule64 = reinterpret_cast<PF_SymLoadModule64>(GetProcAddress(symInfo.hDbgHelp, "SymLoadModule64"));
+    symInfo.pfSymGetModuleInfo64 = reinterpret_cast<PF_SymGetModuleInfo64>(GetProcAddress(symInfo.hDbgHelp, "SymGetModuleInfo64"));
+    symInfo.pfSymFromName = reinterpret_cast<PF_SymFromName>(GetProcAddress(symInfo.hDbgHelp, "SymFromName"));
 
-    API_VERSION av;
+    API_VERSION av{};
     ZeroMemory(&av, sizeof(av));
     av.MajorVersion = API_VERSION_NUMBER;
 
-    if (symInfo.pfImagehlpApiVersionEx == NULL ||
-        symInfo.pfSymInitialize == NULL ||
-        symInfo.pfSymLoadModule64 == NULL ||
-        symInfo.pfSymGetModuleInfo64 == NULL ||
-        symInfo.pfSymFromName == NULL) {
+    if ((symInfo.pfImagehlpApiVersionEx == nullptr) ||
+        (symInfo.pfSymInitialize == nullptr) ||
+        (symInfo.pfSymLoadModule64 == nullptr) ||
+        (symInfo.pfSymGetModuleInfo64 == nullptr) ||
+        (symInfo.pfSymFromName == nullptr))
+    {
         goto abort;
     }
 
     symInfo.pfImagehlpApiVersionEx(&av);
-    if (av.MajorVersion < API_VERSION_NUMBER) {
+    if (av.MajorVersion < API_VERSION_NUMBER)
+    {
         goto abort;
     }
 
-    if (!symInfo.pfSymInitialize(symInfo.hProcess, NULL, FALSE)) {
+    if (!symInfo.pfSymInitialize(symInfo.hProcess, nullptr, FALSE))
+    {
         // We won't retry the initialize if it fails.
         goto abort;
     }
 
-    if (symInfo.pfSymGetOptions != NULL && symInfo.pfSymSetOptions != NULL) {
-        DWORD dw = symInfo.pfSymGetOptions();
+    if ((symInfo.pfSymGetOptions != nullptr) && (symInfo.pfSymSetOptions != nullptr))
+    {
+        DWORD dw{ symInfo.pfSymGetOptions() };
 
         dw &= ~(SYMOPT_CASE_INSENSITIVE |
                 SYMOPT_UNDNAME |
@@ -119,19 +123,19 @@ PDETOUR_SYM_INFO DetourLoadImageHlp(VOID)
                 0);
         dw |= (
 #if defined(SYMOPT_EXACT_SYMBOLS)
-               SYMOPT_EXACT_SYMBOLS |
+            SYMOPT_EXACT_SYMBOLS |
 #endif
 #if defined(SYMOPT_NO_UNQUALIFIED_LOADS)
-               SYMOPT_NO_UNQUALIFIED_LOADS |
+            SYMOPT_NO_UNQUALIFIED_LOADS |
 #endif
-               SYMOPT_DEFERRED_LOADS |
+            SYMOPT_DEFERRED_LOADS |
 #if defined(SYMOPT_FAIL_CRITICAL_ERRORS)
-               SYMOPT_FAIL_CRITICAL_ERRORS |
+            SYMOPT_FAIL_CRITICAL_ERRORS |
 #endif
 #if defined(SYMOPT_INCLUDE_32BIT_MODULES)
-               SYMOPT_INCLUDE_32BIT_MODULES |
+            SYMOPT_INCLUDE_32BIT_MODULES |
 #endif
-               0);
+            0);
         symInfo.pfSymSetOptions(dw);
     }
 
@@ -142,104 +146,118 @@ PDETOUR_SYM_INFO DetourLoadImageHlp(VOID)
 PVOID WINAPI DetourFindFunction(_In_ LPCSTR pszModule,
                                 _In_ LPCSTR pszFunction)
 {
-    if (pszFunction == NULL) {
+    if (pszFunction == nullptr)
+    {
         SetLastError(ERROR_INVALID_PARAMETER);
-        return NULL;
+        return nullptr;
     }
 
     /////////////////////////////////////////////// First, try GetProcAddress.
     //
-#pragma prefast(suppress:28752, "We don't do the unicode conversion for LoadLibraryExA.")
-    HMODULE hModule = LoadLibraryExA(pszModule, NULL, 0);
-    if (hModule == NULL) {
-        return NULL;
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma prefast(suppress : 28752, "We don't do the unicode conversion for LoadLibraryExA.")
+#endif
+    HMODULE const hModule{ LoadLibraryExA(pszModule, nullptr, 0) };
+    if (hModule == nullptr)
+    {
+        return nullptr;
     }
 
-    PBYTE pbCode = (PBYTE)GetProcAddress(hModule, pszFunction);
-    if (pbCode) {
+    PBYTE const pbCode{ reinterpret_cast<PBYTE>(GetProcAddress(hModule, pszFunction)) };
+    if (pbCode)
+    {
         return pbCode;
     }
 
     ////////////////////////////////////////////////////// Then try ImageHelp.
     //
     DETOUR_TRACE(("DetourFindFunction(%hs, %hs)\n", pszModule, pszFunction));
-    PDETOUR_SYM_INFO pSymInfo = DetourLoadImageHlp();
-    if (pSymInfo == NULL) {
+    PDETOUR_SYM_INFO const pSymInfo{ DetourLoadImageHlp() };
+    if (pSymInfo == nullptr)
+    {
         DETOUR_TRACE(("DetourLoadImageHlp failed: %lu\n",
                       GetLastError()));
-        return NULL;
+        return nullptr;
     }
 
-    if (pSymInfo->pfSymLoadModule64(pSymInfo->hProcess, NULL,
-                                    (PCHAR)pszModule, NULL,
-                                    (DWORD64)hModule, 0) == 0) {
-        if (ERROR_SUCCESS != GetLastError()) {
+    if (pSymInfo->pfSymLoadModule64(pSymInfo->hProcess, nullptr,
+                                    const_cast<PCHAR>(pszModule), nullptr,
+                                    reinterpret_cast<DWORD64>(hModule), 0) == 0U)
+    {
+        if (ERROR_SUCCESS != GetLastError())
+        {
             DETOUR_TRACE(("SymLoadModule64(%p) failed: %lu\n",
                           pSymInfo->hProcess, GetLastError()));
-            return NULL;
+            return nullptr;
         }
     }
 
-    HRESULT hrRet;
-    CHAR szFullName[512];
-    IMAGEHLP_MODULE64 modinfo;
+    HRESULT hrRet{};
+    std::array<CHAR, 512> szFullName{};
+    IMAGEHLP_MODULE64 modinfo{};
     ZeroMemory(&modinfo, sizeof(modinfo));
     modinfo.SizeOfStruct = sizeof(modinfo);
-    if (!pSymInfo->pfSymGetModuleInfo64(pSymInfo->hProcess, (DWORD64)hModule, &modinfo)) {
+    if (!pSymInfo->pfSymGetModuleInfo64(pSymInfo->hProcess, reinterpret_cast<DWORD64>(hModule), &modinfo))
+    {
         DETOUR_TRACE(("SymGetModuleInfo64(%p, %p) failed: %lu\n",
                       pSymInfo->hProcess, hModule, GetLastError()));
-        return NULL;
+        return nullptr;
     }
 
-    hrRet = StringCchCopyA(szFullName, sizeof(szFullName)/sizeof(CHAR), modinfo.ModuleName);
-    if (FAILED(hrRet)) {
+    hrRet = StringCchCopyA(szFullName.data(), szFullName.size(), modinfo.ModuleName);
+    if (FAILED(hrRet))
+    {
         DETOUR_TRACE(("StringCchCopyA failed: %08lx\n", hrRet));
-        return NULL;
+        return nullptr;
     }
-    hrRet = StringCchCatA(szFullName, sizeof(szFullName)/sizeof(CHAR), "!");
-    if (FAILED(hrRet)) {
+    hrRet = StringCchCatA(szFullName.data(), szFullName.size(), "!");
+    if (FAILED(hrRet))
+    {
         DETOUR_TRACE(("StringCchCatA failed: %08lx\n", hrRet));
-        return NULL;
+        return nullptr;
     }
-    hrRet = StringCchCatA(szFullName, sizeof(szFullName)/sizeof(CHAR), pszFunction);
-    if (FAILED(hrRet)) {
+    hrRet = StringCchCatA(szFullName.data(), szFullName.size(), pszFunction);
+    if (FAILED(hrRet))
+    {
         DETOUR_TRACE(("StringCchCatA failed: %08lx\n", hrRet));
-        return NULL;
+        return nullptr;
     }
 
-    struct CFullSymbol : SYMBOL_INFO {
+    struct CFullSymbol : SYMBOL_INFO
+    {
         CHAR szRestOfName[512];
     } symbol;
     ZeroMemory(&symbol, sizeof(symbol));
-    //symbol.ModBase = (ULONG64)hModule;
+    // symbol.ModBase = static_cast<ULONG64>(hModule);
     symbol.SizeOfStruct = sizeof(SYMBOL_INFO);
 #ifdef DBHLPAPI
-    symbol.MaxNameLen = sizeof(symbol.szRestOfName)/sizeof(symbol.szRestOfName[0]);
+    symbol.MaxNameLen = sizeof(symbol.szRestOfName) / sizeof(symbol.szRestOfName[0]);
 #else
-    symbol.MaxNameLength = sizeof(symbol.szRestOfName)/sizeof(symbol.szRestOfName[0]);
+    symbol.MaxNameLength = sizeof(symbol.szRestOfName) / sizeof(symbol.szRestOfName[0]);
 #endif
 
-    if (!pSymInfo->pfSymFromName(pSymInfo->hProcess, szFullName, &symbol)) {
-        DETOUR_TRACE(("SymFromName(%hs) failed: %lu\n", szFullName, GetLastError()));
-        return NULL;
+    if (!pSymInfo->pfSymFromName(pSymInfo->hProcess, szFullName.data(), &symbol))
+    {
+        DETOUR_TRACE(("SymFromName(%hs) failed: %lu\n", szFullName.data(), GetLastError()));
+        return nullptr;
     }
 
 #if defined(DETOURS_IA64)
     // On the IA64, we get a raw code pointer from the symbol engine
     // and have to convert it to a wrapped [code pointer, global pointer].
     //
-    PPLABEL_DESCRIPTOR pldEntry = (PPLABEL_DESCRIPTOR)DetourGetEntryPoint(hModule);
-    PPLABEL_DESCRIPTOR pldSymbol = new PLABEL_DESCRIPTOR;
+    PPLABEL_DESCRIPTOR pldEntry{ reinterpret_cast<PPLABEL_DESCRIPTOR>(DetourGetEntryPoint(hModule)) };
+    PPLABEL_DESCRIPTOR pldSymbol{ new PLABEL_DESCRIPTOR };
 
     pldSymbol->EntryPoint = symbol.Address;
     pldSymbol->GlobalPointer = pldEntry->GlobalPointer;
-    return (PBYTE)pldSymbol;
+    return reinterpret_cast<PBYTE>(pldSymbol);
 #elif defined(DETOURS_ARM)
     // On the ARM, we get a raw code pointer, which we must convert into a
     // valied Thumb2 function pointer.
     return DETOURS_PBYTE_TO_PFUNC(symbol.Address);
 #else
-    return (PBYTE)symbol.Address;
+    return reinterpret_cast<PBYTE>(symbol.Address);
 #endif
 }
 
@@ -248,295 +266,337 @@ PVOID WINAPI DetourFindFunction(_In_ LPCSTR pszModule,
 
 HMODULE WINAPI DetourEnumerateModules(_In_opt_ HMODULE hModuleLast)
 {
-    PBYTE pbLast = (PBYTE)hModuleLast + MM_ALLOCATION_GRANULARITY;
+    PBYTE pbLast{ reinterpret_cast<PBYTE>(hModuleLast) + MM_ALLOCATION_GRANULARITY };
 
-    MEMORY_BASIC_INFORMATION mbi;
+    MEMORY_BASIC_INFORMATION mbi{};
     ZeroMemory(&mbi, sizeof(mbi));
 
     // Find the next memory region that contains a mapped PE image.
     //
-    for (;; pbLast = (PBYTE)mbi.BaseAddress + mbi.RegionSize) {
-        if (VirtualQuery(pbLast, &mbi, sizeof(mbi)) <= 0) {
+    for (;; pbLast = static_cast<PBYTE>(mbi.BaseAddress) + mbi.RegionSize)
+    {
+        if (VirtualQuery(pbLast, &mbi, sizeof(mbi)) <= 0)
+        {
             break;
         }
 
         // Skip uncommitted regions and guard pages.
         //
         if ((mbi.State != MEM_COMMIT) ||
-            ((mbi.Protect & 0xff) == PAGE_NOACCESS) ||
-            (mbi.Protect & PAGE_GUARD)) {
+            ((mbi.Protect & 0xffU) == PAGE_NOACCESS) ||
+            (mbi.Protect & PAGE_GUARD))
+        {
             continue;
         }
 
-        __try {
-            PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)pbLast;
-            if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE ||
-                (DWORD)pDosHeader->e_lfanew > mbi.RegionSize ||
-                (DWORD)pDosHeader->e_lfanew < sizeof(*pDosHeader)) {
+        __try
+        {
+            PIMAGE_DOS_HEADER const pDosHeader{ reinterpret_cast<PIMAGE_DOS_HEADER>(pbLast) };
+            if ((pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) ||
+                (static_cast<DWORD>(pDosHeader->e_lfanew) > mbi.RegionSize) ||
+                (static_cast<DWORD>(pDosHeader->e_lfanew) < sizeof(*pDosHeader)))
+            {
                 continue;
             }
 
-            PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                              pDosHeader->e_lfanew);
-            if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+            PIMAGE_NT_HEADERS const pNtHeader{ reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                              pDosHeader->e_lfanew) };
+            if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+            {
                 continue;
             }
 
             SetLastError(NO_ERROR);
-            return (HMODULE)pDosHeader;
+            return reinterpret_cast<HMODULE>(pDosHeader);
         }
-#pragma prefast(suppress:28940, "A bad pointer means this probably isn't a PE header.")
-        __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-                 EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma prefast(suppress : 28940, "A bad pointer means this probably isn't a PE header.")
+#endif
+        __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+        {
             continue;
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 PVOID WINAPI DetourGetEntryPoint(_In_opt_ HMODULE hModule)
 {
-    PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)hModule;
-    if (hModule == NULL) {
-        pDosHeader = (PIMAGE_DOS_HEADER)GetModuleHandleW(NULL);
+    PIMAGE_DOS_HEADER pDosHeader{ reinterpret_cast<PIMAGE_DOS_HEADER>(hModule) };
+    if (hModule == nullptr)
+    {
+        pDosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(GetModuleHandleW(nullptr));
     }
 
-    __try {
-#pragma warning(suppress:6011) // GetModuleHandleW(NULL) never returns NULL.
-        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
+    __try
+    {
+#pragma warning(suppress : 6011) // GetModuleHandleW(NULL) never returns NULL.
+        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
-            return NULL;
+            return nullptr;
         }
 
-        PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                          pDosHeader->e_lfanew);
-        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+        PIMAGE_NT_HEADERS const pNtHeader{ reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                          pDosHeader->e_lfanew) };
+        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+        {
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
-            return NULL;
+            return nullptr;
         }
-        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0) {
+        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0U)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
-            return NULL;
+            return nullptr;
         }
 
-        PDETOUR_CLR_HEADER pClrHeader = NULL;
-        if (pNtHeader->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC) {
-            if (((PIMAGE_NT_HEADERS32)pNtHeader)->CLR_DIRECTORY.VirtualAddress != 0 &&
-                ((PIMAGE_NT_HEADERS32)pNtHeader)->CLR_DIRECTORY.Size != 0) {
-                pClrHeader = (PDETOUR_CLR_HEADER)
-                    (((PBYTE)pDosHeader)
-                     + ((PIMAGE_NT_HEADERS32)pNtHeader)->CLR_DIRECTORY.VirtualAddress);
+        PDETOUR_CLR_HEADER pClrHeader{ nullptr };
+        if (pNtHeader->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC)
+        {
+            if (((reinterpret_cast<PIMAGE_NT_HEADERS32>(pNtHeader))->CLR_DIRECTORY.VirtualAddress != 0U) &&
+                ((reinterpret_cast<PIMAGE_NT_HEADERS32>(pNtHeader))->CLR_DIRECTORY.Size != 0U))
+            {
+                pClrHeader = reinterpret_cast<PDETOUR_CLR_HEADER>((reinterpret_cast<PBYTE>(pDosHeader)) + (reinterpret_cast<PIMAGE_NT_HEADERS32>(pNtHeader))->CLR_DIRECTORY.VirtualAddress);
             }
         }
-        else if (pNtHeader->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
-            if (((PIMAGE_NT_HEADERS64)pNtHeader)->CLR_DIRECTORY.VirtualAddress != 0 &&
-                ((PIMAGE_NT_HEADERS64)pNtHeader)->CLR_DIRECTORY.Size != 0) {
-                pClrHeader = (PDETOUR_CLR_HEADER)
-                    (((PBYTE)pDosHeader)
-                     + ((PIMAGE_NT_HEADERS64)pNtHeader)->CLR_DIRECTORY.VirtualAddress);
+        else if (pNtHeader->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        {
+            if (((reinterpret_cast<PIMAGE_NT_HEADERS64>(pNtHeader))->CLR_DIRECTORY.VirtualAddress != 0U) &&
+                ((reinterpret_cast<PIMAGE_NT_HEADERS64>(pNtHeader))->CLR_DIRECTORY.Size != 0U))
+            {
+                pClrHeader = reinterpret_cast<PDETOUR_CLR_HEADER>((reinterpret_cast<PBYTE>(pDosHeader)) + (reinterpret_cast<PIMAGE_NT_HEADERS64>(pNtHeader))->CLR_DIRECTORY.VirtualAddress);
             }
         }
 
-        if (pClrHeader != NULL) {
+        if (pClrHeader != nullptr)
+        {
             // For MSIL assemblies, we want to use the _Cor entry points.
 
-            HMODULE hClr = GetModuleHandleW(L"MSCOREE.DLL");
-            if (hClr == NULL) {
-                return NULL;
+            HMODULE const hClr{ GetModuleHandleW(L"MSCOREE.DLL") };
+            if (hClr == nullptr)
+            {
+                return nullptr;
             }
 
             SetLastError(NO_ERROR);
-            return (PVOID)GetProcAddress(hClr, "_CorExeMain");
+            return reinterpret_cast<PVOID>(GetProcAddress(hClr, "_CorExeMain"));
         }
 
         SetLastError(NO_ERROR);
 
         // Pure resource DLLs have neither an entry point nor CLR information
         // so handle them by returning NULL (LastError is NO_ERROR)
-        if (pNtHeader->OptionalHeader.AddressOfEntryPoint == 0) {
-            return NULL;
+        if (pNtHeader->OptionalHeader.AddressOfEntryPoint == 0U)
+        {
+            return nullptr;
         }
 
-        return ((PBYTE)pDosHeader) +
-            pNtHeader->OptionalHeader.AddressOfEntryPoint;
+        return (reinterpret_cast<PBYTE>(pDosHeader)) +
+               pNtHeader->OptionalHeader.AddressOfEntryPoint;
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_EXE_MARKED_INVALID);
-        return NULL;
+        return nullptr;
     }
 }
 
 ULONG WINAPI DetourGetModuleSize(_In_opt_ HMODULE hModule)
 {
-    PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)hModule;
-    if (hModule == NULL) {
-        pDosHeader = (PIMAGE_DOS_HEADER)GetModuleHandleW(NULL);
+    PIMAGE_DOS_HEADER pDosHeader{ reinterpret_cast<PIMAGE_DOS_HEADER>(hModule) };
+    if (hModule == nullptr)
+    {
+        pDosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(GetModuleHandleW(nullptr));
     }
 
-    __try {
-#pragma warning(suppress:6011) // GetModuleHandleW(NULL) never returns NULL.
-        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
+    __try
+    {
+#pragma warning(suppress : 6011) // GetModuleHandleW(NULL) never returns NULL.
+        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
-            return NULL;
+            return 0U;
         }
 
-        PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                          pDosHeader->e_lfanew);
-        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+        PIMAGE_NT_HEADERS const pNtHeader{ reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                          pDosHeader->e_lfanew) };
+        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+        {
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
-            return NULL;
+            return 0U;
         }
-        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0) {
+        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0U)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
-            return NULL;
+            return 0U;
         }
         SetLastError(NO_ERROR);
 
         return (pNtHeader->OptionalHeader.SizeOfImage);
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_EXE_MARKED_INVALID);
-        return NULL;
+        return 0U;
     }
 }
 
 HMODULE WINAPI DetourGetContainingModule(_In_ PVOID pvAddr)
 {
-    MEMORY_BASIC_INFORMATION mbi;
+    MEMORY_BASIC_INFORMATION mbi{};
     ZeroMemory(&mbi, sizeof(mbi));
 
-    __try {
-        if (VirtualQuery(pvAddr, &mbi, sizeof(mbi)) <= 0) {
+    __try
+    {
+        if (VirtualQuery(pvAddr, &mbi, sizeof(mbi)) <= 0)
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
-            return NULL;
+            return nullptr;
         }
 
         // Skip uncommitted regions and guard pages.
         //
         if ((mbi.State != MEM_COMMIT) ||
-            ((mbi.Protect & 0xff) == PAGE_NOACCESS) ||
-            (mbi.Protect & PAGE_GUARD)) {
+            ((mbi.Protect & 0xffU) == PAGE_NOACCESS) ||
+            (mbi.Protect & PAGE_GUARD))
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
-            return NULL;
+            return nullptr;
         }
 
-        PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)mbi.AllocationBase;
-        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
+        PIMAGE_DOS_HEADER const pDosHeader{ static_cast<PIMAGE_DOS_HEADER>(mbi.AllocationBase) };
+        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
-            return NULL;
+            return nullptr;
         }
 
-        PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                          pDosHeader->e_lfanew);
-        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+        PIMAGE_NT_HEADERS const pNtHeader{ reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                          pDosHeader->e_lfanew) };
+        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+        {
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
-            return NULL;
+            return nullptr;
         }
-        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0) {
+        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0U)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
-            return NULL;
+            return nullptr;
         }
         SetLastError(NO_ERROR);
 
-        return (HMODULE)pDosHeader;
+        return reinterpret_cast<HMODULE>(pDosHeader);
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_INVALID_EXE_SIGNATURE);
-        return NULL;
+        return nullptr;
     }
 }
 
 
-static inline PBYTE RvaAdjust(_Pre_notnull_ PIMAGE_DOS_HEADER pDosHeader, _In_ DWORD raddr)
+[[nodiscard]] static inline PBYTE RvaAdjust(_Pre_notnull_ PIMAGE_DOS_HEADER pDosHeader, _In_ DWORD raddr) noexcept
 {
-    if (raddr != NULL) {
-        return ((PBYTE)pDosHeader) + raddr;
+    if (raddr != 0U)
+    {
+        return (reinterpret_cast<PBYTE>(pDosHeader)) + raddr;
     }
-    return NULL;
+    return nullptr;
 }
 
 BOOL WINAPI DetourEnumerateExports(_In_ HMODULE hModule,
                                    _In_opt_ PVOID pContext,
                                    _In_ PF_DETOUR_ENUMERATE_EXPORT_CALLBACK pfExport)
 {
-    if (pfExport == NULL) {
+    if (pfExport == nullptr)
+    {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
 
-    PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)hModule;
-    if (hModule == NULL) {
-        pDosHeader = (PIMAGE_DOS_HEADER)GetModuleHandleW(NULL);
+    PIMAGE_DOS_HEADER pDosHeader{ reinterpret_cast<PIMAGE_DOS_HEADER>(hModule) };
+    if (hModule == nullptr)
+    {
+        pDosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(GetModuleHandleW(nullptr));
     }
 
-    __try {
-#pragma warning(suppress:6011) // GetModuleHandleW(NULL) never returns NULL.
-        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
+    __try
+    {
+#pragma warning(suppress : 6011) // GetModuleHandleW(NULL) never returns NULL.
+        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
-            return NULL;
+            return FALSE;
         }
 
-        PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                          pDosHeader->e_lfanew);
-        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+        PIMAGE_NT_HEADERS const pNtHeader{ reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                          pDosHeader->e_lfanew) };
+        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+        {
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
             return FALSE;
         }
-        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0) {
+        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0U)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
             return FALSE;
         }
 
-        PIMAGE_EXPORT_DIRECTORY pExportDir
-            = (PIMAGE_EXPORT_DIRECTORY)
-            RvaAdjust(pDosHeader,
-                      pNtHeader->OptionalHeader
-                      .DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress);
+        PIMAGE_EXPORT_DIRECTORY const pExportDir{ reinterpret_cast<PIMAGE_EXPORT_DIRECTORY>(RvaAdjust(pDosHeader,
+                                                                                                 pNtHeader->OptionalHeader
+                                                                                                     .DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT]
+                                                                                                     .VirtualAddress)) };
 
-        if (pExportDir == NULL) {
+        if (pExportDir == nullptr)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
             return FALSE;
         }
 
-        PBYTE pExportDirEnd = (PBYTE)pExportDir + pNtHeader->OptionalHeader
-            .DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
-        PDWORD pdwFunctions = (PDWORD)RvaAdjust(pDosHeader, pExportDir->AddressOfFunctions);
-        PDWORD pdwNames = (PDWORD)RvaAdjust(pDosHeader, pExportDir->AddressOfNames);
-        PWORD pwOrdinals = (PWORD)RvaAdjust(pDosHeader, pExportDir->AddressOfNameOrdinals);
+        PBYTE const pExportDirEnd{ reinterpret_cast<PBYTE>(pExportDir) + pNtHeader->OptionalHeader
+                                                                        .DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT]
+                                                                        .Size };
+        PDWORD const pdwFunctions{ reinterpret_cast<PDWORD>(RvaAdjust(pDosHeader, pExportDir->AddressOfFunctions)) };
+        PDWORD const pdwNames{ reinterpret_cast<PDWORD>(RvaAdjust(pDosHeader, pExportDir->AddressOfNames)) };
+        PWORD const pwOrdinals{ reinterpret_cast<PWORD>(RvaAdjust(pDosHeader, pExportDir->AddressOfNameOrdinals)) };
 
-        for (DWORD nFunc = 0; nFunc < pExportDir->NumberOfFunctions; nFunc++) {
-            PBYTE pbCode = (pdwFunctions != NULL)
-                ? (PBYTE)RvaAdjust(pDosHeader, pdwFunctions[nFunc]) : NULL;
-            PCHAR pszName = NULL;
+        for (DWORD nFunc{ 0U }; nFunc < pExportDir->NumberOfFunctions; ++nFunc)
+        {
+            PBYTE pbCode{ (pdwFunctions != nullptr)
+                               ? RvaAdjust(pDosHeader, pdwFunctions[nFunc])
+                               : nullptr };
+            PCHAR pszName{ nullptr };
 
             // if the pointer is in the export region, then it is a forwarder.
-            if (pbCode > (PBYTE)pExportDir && pbCode < pExportDirEnd) {
-                pbCode = NULL;
+            if ((pbCode > reinterpret_cast<PBYTE>(pExportDir)) && (pbCode < pExportDirEnd))
+            {
+                pbCode = nullptr;
             }
 
-            for (DWORD n = 0; n < pExportDir->NumberOfNames; n++) {
-                if (pwOrdinals[n] == nFunc) {
-                    pszName = (pdwNames != NULL)
-                        ? (PCHAR)RvaAdjust(pDosHeader, pdwNames[n]) : NULL;
+            for (DWORD n{ 0U }; n < pExportDir->NumberOfNames; ++n)
+            {
+                if (pwOrdinals[n] == nFunc)
+                {
+                    pszName = (pdwNames != nullptr)
+                                  ? reinterpret_cast<PCHAR>(RvaAdjust(pDosHeader, pdwNames[n]))
+                                  : nullptr;
                     break;
                 }
             }
-            ULONG nOrdinal = pExportDir->Base + nFunc;
+            const ULONG nOrdinal{ pExportDir->Base + nFunc };
 
-            if (!pfExport(pContext, nOrdinal, pszName, pbCode)) {
+            if (!pfExport(pContext, nOrdinal, pszName, pbCode))
+            {
                 break;
             }
         }
         SetLastError(NO_ERROR);
         return TRUE;
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_EXE_MARKED_INVALID);
-        return NULL;
+        return FALSE;
     }
 }
 
@@ -545,97 +605,112 @@ BOOL WINAPI DetourEnumerateImportsEx(_In_opt_ HMODULE hModule,
                                      _In_opt_ PF_DETOUR_IMPORT_FILE_CALLBACK pfImportFile,
                                      _In_opt_ PF_DETOUR_IMPORT_FUNC_CALLBACK_EX pfImportFunc)
 {
-    PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)hModule;
-    if (hModule == NULL) {
-        pDosHeader = (PIMAGE_DOS_HEADER)GetModuleHandleW(NULL);
+    PIMAGE_DOS_HEADER pDosHeader{ reinterpret_cast<PIMAGE_DOS_HEADER>(hModule) };
+    if (hModule == nullptr)
+    {
+        pDosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(GetModuleHandleW(nullptr));
     }
 
-    __try {
-#pragma warning(suppress:6011) // GetModuleHandleW(NULL) never returns NULL.
-        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
+    __try
+    {
+#pragma warning(suppress : 6011) // GetModuleHandleW(NULL) never returns NULL.
+        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
             return FALSE;
         }
 
-        PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                          pDosHeader->e_lfanew);
-        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+        PIMAGE_NT_HEADERS const pNtHeader{ reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                          pDosHeader->e_lfanew) };
+        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+        {
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
             return FALSE;
         }
-        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0) {
+        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0U)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
             return FALSE;
         }
 
-        PIMAGE_IMPORT_DESCRIPTOR iidp
-            = (PIMAGE_IMPORT_DESCRIPTOR)
-            RvaAdjust(pDosHeader,
-                      pNtHeader->OptionalHeader
-                      .DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+        PIMAGE_IMPORT_DESCRIPTOR iidp{ reinterpret_cast<PIMAGE_IMPORT_DESCRIPTOR>(RvaAdjust(pDosHeader,
+                                                                                             pNtHeader->OptionalHeader
+                                                                                                 .DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT]
+                                                                                                 .VirtualAddress)) };
 
-        if (iidp == NULL) {
+        if (iidp == nullptr)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
             return FALSE;
         }
 
-        for (; iidp->OriginalFirstThunk != 0; iidp++) {
+        for (; iidp->OriginalFirstThunk != 0U; ++iidp)
+        {
 
-            PCSTR pszName = (PCHAR)RvaAdjust(pDosHeader, iidp->Name);
-            if (pszName == NULL) {
+            PCSTR const pszName{ reinterpret_cast<PCHAR>(RvaAdjust(pDosHeader, iidp->Name)) };
+            if (pszName == nullptr)
+            {
                 SetLastError(ERROR_EXE_MARKED_INVALID);
                 return FALSE;
             }
 
-            PIMAGE_THUNK_DATA pThunks = (PIMAGE_THUNK_DATA)
-                RvaAdjust(pDosHeader, iidp->OriginalFirstThunk);
-            PVOID * pAddrs = (PVOID *)
-                RvaAdjust(pDosHeader, iidp->FirstThunk);
+            PIMAGE_THUNK_DATA const pThunks{ reinterpret_cast<PIMAGE_THUNK_DATA>(RvaAdjust(pDosHeader, iidp->OriginalFirstThunk)) };
+            PVOID* pAddrs{ reinterpret_cast<PVOID*>(RvaAdjust(pDosHeader, iidp->FirstThunk)) };
 
-            HMODULE hFile = DetourGetContainingModule(pAddrs[0]);
+            HMODULE const hFile{ DetourGetContainingModule(pAddrs[0]) };
 
-            if (pfImportFile != NULL) {
-                if (!pfImportFile(pContext, hFile, pszName)) {
+            if (pfImportFile != nullptr)
+            {
+                if (!pfImportFile(pContext, hFile, pszName))
+                {
                     break;
                 }
             }
 
-            DWORD nNames = 0;
-            if (pThunks) {
-                for (; pThunks[nNames].u1.Ordinal; nNames++) {
-                    DWORD nOrdinal = 0;
-                    PCSTR pszFunc = NULL;
+            DWORD nNames{ 0U };
+            if (pThunks)
+            {
+                for (; pThunks[nNames].u1.Ordinal; ++nNames)
+                {
+                    DWORD nOrdinal{ 0U };
+                    PCSTR pszFunc{ nullptr };
 
-                    if (IMAGE_SNAP_BY_ORDINAL(pThunks[nNames].u1.Ordinal)) {
-                        nOrdinal = (DWORD)IMAGE_ORDINAL(pThunks[nNames].u1.Ordinal);
+                    if (IMAGE_SNAP_BY_ORDINAL(pThunks[nNames].u1.Ordinal))
+                    {
+                        nOrdinal = static_cast<DWORD>(IMAGE_ORDINAL(pThunks[nNames].u1.Ordinal));
                     }
-                    else {
-                        pszFunc = (PCSTR)RvaAdjust(pDosHeader,
-                                                   (DWORD)pThunks[nNames].u1.AddressOfData + 2);
+                    else
+                    {
+                        pszFunc = reinterpret_cast<PCSTR>(RvaAdjust(pDosHeader,
+                                                                    static_cast<DWORD>(pThunks[nNames].u1.AddressOfData) + 2));
                     }
 
-                    if (pfImportFunc != NULL) {
+                    if (pfImportFunc != nullptr)
+                    {
                         if (!pfImportFunc(pContext,
                                           nOrdinal,
                                           pszFunc,
-                                          &pAddrs[nNames])) {
+                                          &pAddrs[nNames]))
+                        {
                             break;
                         }
                     }
                 }
-                if (pfImportFunc != NULL) {
-                    pfImportFunc(pContext, 0, NULL, NULL);
+                if (pfImportFunc != nullptr)
+                {
+                    pfImportFunc(pContext, 0, nullptr, nullptr);
                 }
             }
         }
-        if (pfImportFile != NULL) {
-            pfImportFile(pContext, NULL, NULL);
+        if (pfImportFile != nullptr)
+        {
+            pfImportFile(pContext, nullptr, nullptr);
         }
         SetLastError(NO_ERROR);
         return TRUE;
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_EXE_MARKED_INVALID);
         return FALSE;
     }
@@ -644,36 +719,34 @@ BOOL WINAPI DetourEnumerateImportsEx(_In_opt_ HMODULE hModule,
 // Context for DetourEnumerateImportsThunk, which adapts "regular" callbacks for use with "Ex".
 struct _DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT
 {
-    PVOID pContext;
-    PF_DETOUR_IMPORT_FILE_CALLBACK pfImportFile;
-    PF_DETOUR_IMPORT_FUNC_CALLBACK pfImportFunc;
+    PVOID pContext{};
+    PF_DETOUR_IMPORT_FILE_CALLBACK pfImportFile{};
+    PF_DETOUR_IMPORT_FUNC_CALLBACK pfImportFunc{};
 };
 
 // Callback for DetourEnumerateImportsEx that adapts DetourEnumerateImportsEx
 // for use with a DetourEnumerateImports callback -- derefence the IAT and pass the value on.
 
-static
-BOOL
-CALLBACK
-DetourEnumerateImportsThunk(_In_ PVOID VoidContext,
-                            _In_ DWORD nOrdinal,
-                            _In_opt_ PCSTR pszFunc,
-                            _In_opt_ PVOID* ppvFunc)
+static BOOL
+    CALLBACK
+    DetourEnumerateImportsThunk(_In_ PVOID VoidContext,
+                                _In_ DWORD nOrdinal,
+                                _In_opt_ PCSTR pszFunc,
+                                _In_opt_ PVOID* ppvFunc)
 {
-    _DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT const * const
-        pContext = (_DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT*)VoidContext;
-    return pContext->pfImportFunc(pContext->pContext, nOrdinal, pszFunc, ppvFunc ? *ppvFunc : NULL);
+    const _DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT* const
+        pContext{ static_cast<_DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT*>(VoidContext) };
+    return pContext->pfImportFunc(pContext->pContext, nOrdinal, pszFunc, ppvFunc ? *ppvFunc : nullptr);
 }
 
-static
-BOOL
-CALLBACK
-DetourEnumerateImportsFile(_In_ PVOID VoidContext,
-                           _In_opt_ HMODULE hModule,
-                           _In_opt_ LPCSTR pszFile)
+static BOOL
+    CALLBACK
+    DetourEnumerateImportsFile(_In_ PVOID VoidContext,
+                               _In_opt_ HMODULE hModule,
+                               _In_opt_ LPCSTR pszFile)
 {
-    _DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT const * const
-        pContext = (_DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT*)VoidContext;
+    const _DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT* const
+        pContext{ static_cast<_DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT*>(VoidContext) };
     return pContext->pfImportFile(pContext->pContext, hModule, pszFile);
 }
 
@@ -683,191 +756,212 @@ BOOL WINAPI DetourEnumerateImports(_In_opt_ HMODULE hModule,
                                    _In_opt_ PF_DETOUR_IMPORT_FILE_CALLBACK pfImportFile,
                                    _In_opt_ PF_DETOUR_IMPORT_FUNC_CALLBACK pfImportFunc)
 {
-    if (pfImportFile == NULL || pfImportFunc == NULL) {
+    if ((pfImportFile == nullptr) || (pfImportFunc == nullptr))
+    {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
 
-    _DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT const context = { pContext, pfImportFile, pfImportFunc };
+    _DETOUR_ENUMERATE_IMPORTS_THUNK_CONTEXT context{ pContext, pfImportFile, pfImportFunc };
     return DetourEnumerateImportsEx(hModule,
-                                    (PVOID)&context,
+                                    &context,
                                     &DetourEnumerateImportsFile,
                                     &DetourEnumerateImportsThunk);
 }
 
-static PDETOUR_LOADED_BINARY WINAPI GetPayloadSectionFromModule(HMODULE hModule)
+[[nodiscard]] static PDETOUR_LOADED_BINARY WINAPI GetPayloadSectionFromModule(HMODULE hModule)
 {
-    PIMAGE_DOS_HEADER pDosHeader = (PIMAGE_DOS_HEADER)hModule;
-    if (hModule == NULL) {
-        pDosHeader = (PIMAGE_DOS_HEADER)GetModuleHandleW(NULL);
+    PIMAGE_DOS_HEADER pDosHeader{ reinterpret_cast<PIMAGE_DOS_HEADER>(hModule) };
+    if (hModule == nullptr)
+    {
+        pDosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(GetModuleHandleW(nullptr));
     }
 
-    __try {
-#pragma warning(suppress:6011) // GetModuleHandleW(NULL) never returns NULL.
-        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE) {
+    __try
+    {
+#pragma warning(suppress : 6011) // GetModuleHandleW(NULL) never returns NULL.
+        if (pDosHeader->e_magic != IMAGE_DOS_SIGNATURE)
+        {
             SetLastError(ERROR_BAD_EXE_FORMAT);
-            return NULL;
+            return nullptr;
         }
 
-        PIMAGE_NT_HEADERS pNtHeader = (PIMAGE_NT_HEADERS)((PBYTE)pDosHeader +
-                                                          pDosHeader->e_lfanew);
-        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE) {
+        PIMAGE_NT_HEADERS const pNtHeader{ reinterpret_cast<PIMAGE_NT_HEADERS>(reinterpret_cast<PBYTE>(pDosHeader) +
+                                                                          pDosHeader->e_lfanew) };
+        if (pNtHeader->Signature != IMAGE_NT_SIGNATURE)
+        {
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
-            return NULL;
+            return nullptr;
         }
-        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0) {
+        if (pNtHeader->FileHeader.SizeOfOptionalHeader == 0U)
+        {
             SetLastError(ERROR_EXE_MARKED_INVALID);
-            return NULL;
+            return nullptr;
         }
 
-        PIMAGE_SECTION_HEADER pSectionHeaders
-            = (PIMAGE_SECTION_HEADER)((PBYTE)pNtHeader
-                                      + sizeof(pNtHeader->Signature)
-                                      + sizeof(pNtHeader->FileHeader)
-                                      + pNtHeader->FileHeader.SizeOfOptionalHeader);
+        PIMAGE_SECTION_HEADER const pSectionHeaders{ reinterpret_cast<PIMAGE_SECTION_HEADER>(reinterpret_cast<PBYTE>(pNtHeader) + sizeof(pNtHeader->Signature) + sizeof(pNtHeader->FileHeader) + pNtHeader->FileHeader.SizeOfOptionalHeader) };
 
-        for (DWORD n = 0; n < pNtHeader->FileHeader.NumberOfSections; n++) {
-            if (strcmp((PCHAR)pSectionHeaders[n].Name, ".detour") == 0) {
-                if (pSectionHeaders[n].VirtualAddress == 0 ||
-                    pSectionHeaders[n].SizeOfRawData == 0) {
-
-                    break;
-                }
-
-                PBYTE pbData = (PBYTE)pDosHeader + pSectionHeaders[n].VirtualAddress;
-                DETOUR_SECTION_HEADER *pHeader = (DETOUR_SECTION_HEADER *)pbData;
-                if (pHeader->cbHeaderSize < sizeof(DETOUR_SECTION_HEADER) ||
-                    pHeader->nSignature != DETOUR_SECTION_HEADER_SIGNATURE) {
+        for (DWORD n{ 0U }; n < pNtHeader->FileHeader.NumberOfSections; ++n)
+        {
+            if (std::strcmp(reinterpret_cast<PCHAR>(pSectionHeaders[n].Name), ".detour") == 0)
+            {
+                if ((pSectionHeaders[n].VirtualAddress == 0U) ||
+                    (pSectionHeaders[n].SizeOfRawData == 0U))
+                {
 
                     break;
                 }
 
-                if (pHeader->nDataOffset == 0) {
+                PBYTE const pbData{ reinterpret_cast<PBYTE>(pDosHeader) + pSectionHeaders[n].VirtualAddress };
+                DETOUR_SECTION_HEADER* pHeader{ reinterpret_cast<DETOUR_SECTION_HEADER*>(pbData) };
+                if ((pHeader->cbHeaderSize < sizeof(DETOUR_SECTION_HEADER)) ||
+                    (pHeader->nSignature != DETOUR_SECTION_HEADER_SIGNATURE))
+                {
+
+                    break;
+                }
+
+                if (pHeader->nDataOffset == 0U)
+                {
                     pHeader->nDataOffset = pHeader->cbHeaderSize;
                 }
                 SetLastError(NO_ERROR);
-                return (PBYTE)pHeader;
+                return reinterpret_cast<PBYTE>(pHeader);
             }
         }
         SetLastError(ERROR_EXE_MARKED_INVALID);
-        return NULL;
+        return nullptr;
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_EXE_MARKED_INVALID);
-        return NULL;
+        return nullptr;
     }
 }
 
 DWORD WINAPI DetourGetSizeOfPayloads(_In_opt_ HMODULE hModule)
 {
-    PDETOUR_LOADED_BINARY pBinary = GetPayloadSectionFromModule(hModule);
-    if (pBinary == NULL) {
+    PDETOUR_LOADED_BINARY const pBinary{ GetPayloadSectionFromModule(hModule) };
+    if (pBinary == nullptr)
+    {
         // Error set by GetPayloadSectionFromModule.
-        return 0;
+        return 0U;
     }
 
-    __try {
-        DETOUR_SECTION_HEADER *pHeader = (DETOUR_SECTION_HEADER *)pBinary;
-        if (pHeader->cbHeaderSize < sizeof(DETOUR_SECTION_HEADER) ||
-            pHeader->nSignature != DETOUR_SECTION_HEADER_SIGNATURE) {
+    __try
+    {
+        DETOUR_SECTION_HEADER* pHeader{ static_cast<DETOUR_SECTION_HEADER*>(pBinary) };
+        if ((pHeader->cbHeaderSize < sizeof(DETOUR_SECTION_HEADER)) ||
+            (pHeader->nSignature != DETOUR_SECTION_HEADER_SIGNATURE))
+        {
 
             SetLastError(ERROR_INVALID_HANDLE);
-            return 0;
+            return 0U;
         }
         SetLastError(NO_ERROR);
         return pHeader->cbDataSize;
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_INVALID_HANDLE);
-        return 0;
+        return 0U;
     }
 }
 
 _Writable_bytes_(*pcbData)
-_Readable_bytes_(*pcbData)
-_Success_(return != NULL)
-PVOID WINAPI DetourFindPayload(_In_opt_ HMODULE hModule,
-                               _In_ REFGUID rguid,
-                               _Out_opt_ DWORD *pcbData)
+    _Readable_bytes_(*pcbData)
+        _Success_(return != nullptr)
+            PVOID WINAPI DetourFindPayload(_In_opt_ HMODULE hModule,
+                                           _In_ REFGUID rguid,
+                                           _Out_opt_ DWORD* pcbData)
 {
-    PBYTE pbData = NULL;
-    if (pcbData) {
-        *pcbData = 0;
+    PBYTE pbData{ nullptr };
+    if (pcbData)
+    {
+        *pcbData = 0U;
     }
 
-    PDETOUR_LOADED_BINARY pBinary = GetPayloadSectionFromModule(hModule);
-    if (pBinary == NULL) {
+    PDETOUR_LOADED_BINARY const pBinary{ GetPayloadSectionFromModule(hModule) };
+    if (pBinary == nullptr)
+    {
         // Error set by GetPayloadSectionFromModule.
-        return NULL;
+        return nullptr;
     }
 
-    __try {
-        DETOUR_SECTION_HEADER *pHeader = (DETOUR_SECTION_HEADER *)pBinary;
-        if (pHeader->cbHeaderSize < sizeof(DETOUR_SECTION_HEADER) ||
-            pHeader->nSignature != DETOUR_SECTION_HEADER_SIGNATURE) {
+    __try
+    {
+        DETOUR_SECTION_HEADER* pHeader{ static_cast<DETOUR_SECTION_HEADER*>(pBinary) };
+        if ((pHeader->cbHeaderSize < sizeof(DETOUR_SECTION_HEADER)) ||
+            (pHeader->nSignature != DETOUR_SECTION_HEADER_SIGNATURE))
+        {
 
             SetLastError(ERROR_INVALID_EXE_SIGNATURE);
-            return NULL;
+            return nullptr;
         }
 
-        PBYTE pbBeg = ((PBYTE)pHeader) + pHeader->nDataOffset;
-        PBYTE pbEnd = ((PBYTE)pHeader) + pHeader->cbDataSize;
+        PBYTE const pbBeg{ (reinterpret_cast<PBYTE>(pHeader)) + pHeader->nDataOffset };
+        PBYTE const pbEnd{ (reinterpret_cast<PBYTE>(pHeader)) + pHeader->cbDataSize };
 
-        for (pbData = pbBeg; pbData < pbEnd;) {
-            DETOUR_SECTION_RECORD *pSection = (DETOUR_SECTION_RECORD *)pbData;
+        for (pbData = pbBeg; pbData < pbEnd;)
+        {
+            DETOUR_SECTION_RECORD* pSection{ reinterpret_cast<DETOUR_SECTION_RECORD*>(pbData) };
 
-            if (DetourAreSameGuid(pSection->guid, rguid)) {
-                if (pcbData) {
+            if (DetourAreSameGuid(pSection->guid, rguid))
+            {
+                if (pcbData)
+                {
                     *pcbData = pSection->cbBytes - sizeof(*pSection);
                 }
                 SetLastError(NO_ERROR);
-                return (PBYTE)(pSection + 1);
+                return reinterpret_cast<PBYTE>(pSection + 1);
             }
 
-            pbData = (PBYTE)pSection + pSection->cbBytes;
+            pbData = reinterpret_cast<PBYTE>(pSection) + pSection->cbBytes;
         }
         SetLastError(ERROR_INVALID_HANDLE);
-        return NULL;
+        return nullptr;
     }
-    __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
-             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
         SetLastError(ERROR_INVALID_HANDLE);
-        return NULL;
+        return nullptr;
     }
 }
 
 _Writable_bytes_(*pcbData)
-_Readable_bytes_(*pcbData)
-_Success_(return != NULL)
-PVOID WINAPI DetourFindPayloadEx(_In_ REFGUID rguid,
-                                 _Out_opt_ DWORD *pcbData)
+    _Readable_bytes_(*pcbData)
+        _Success_(return != nullptr)
+            PVOID WINAPI DetourFindPayloadEx(_In_ REFGUID rguid,
+                                             _Out_opt_ DWORD* pcbData)
 {
-    for (HMODULE hMod = NULL; (hMod = DetourEnumerateModules(hMod)) != NULL;) {
-        PVOID pvData;
+    for (HMODULE hMod{ nullptr }; (hMod = DetourEnumerateModules(hMod)) != nullptr;)
+    {
+        PVOID pvData{};
 
         pvData = DetourFindPayload(hMod, rguid, pcbData);
-        if (pvData != NULL) {
+        if (pvData != nullptr)
+        {
             return pvData;
         }
     }
     SetLastError(ERROR_MOD_NOT_FOUND);
-    return NULL;
+    return nullptr;
 }
 
 BOOL WINAPI DetourFreePayload(_In_ PVOID pvData)
 {
-    BOOL fSucceeded = FALSE;
+    BOOL fSucceeded{ FALSE };
 
     // If you have any doubts about the following code, please refer to the comments in DetourCopyPayloadToProcess.
-    HMODULE hModule = DetourGetContainingModule(pvData);
-    DETOUR_ASSERT(hModule != NULL);
-    if (hModule != NULL) {
+    HMODULE hModule{ DetourGetContainingModule(pvData) };
+    DETOUR_ASSERT(hModule != nullptr);
+    if (hModule != nullptr)
+    {
         fSucceeded = VirtualFree(hModule, 0, MEM_RELEASE);
         DETOUR_ASSERT(fSucceeded);
-        if (fSucceeded) {
-            hModule = NULL;
+        if (fSucceeded)
+        {
+            hModule = nullptr;
         }
     }
 
@@ -877,43 +971,50 @@ BOOL WINAPI DetourFreePayload(_In_ PVOID pvData)
 BOOL WINAPI DetourRestoreAfterWithEx(_In_reads_bytes_(cbData) PVOID pvData,
                                      _In_ DWORD cbData)
 {
-    PDETOUR_EXE_RESTORE pder = (PDETOUR_EXE_RESTORE)pvData;
+    PDETOUR_EXE_RESTORE pder{ static_cast<PDETOUR_EXE_RESTORE>(pvData) };
 
-    if (pder->cb != sizeof(*pder) || pder->cb > cbData) {
+    if ((pder->cb != sizeof(*pder)) || (pder->cb > cbData))
+    {
         SetLastError(ERROR_BAD_EXE_FORMAT);
         return FALSE;
     }
 
-    DWORD dwPermIdh = ~0u;
-    DWORD dwPermInh = ~0u;
-    DWORD dwPermClr = ~0u;
-    DWORD dwIgnore;
-    BOOL fSucceeded = FALSE;
-    BOOL fUpdated32To64 = FALSE;
+    DWORD dwPermIdh{ ~0U };
+    DWORD dwPermInh{ ~0U };
+    DWORD dwPermClr{ ~0U };
+    DWORD dwIgnore{};
+    BOOL fSucceeded{ FALSE };
+    BOOL fUpdated32To64{ FALSE };
 
-    if (pder->pclr != NULL && pder->clr.Flags != ((PDETOUR_CLR_HEADER)pder->pclr)->Flags) {
+    if ((pder->pclr != nullptr) && (pder->clr.Flags != (reinterpret_cast<PDETOUR_CLR_HEADER>(pder->pclr))->Flags))
+    {
         // If we had to promote the 32/64-bit agnostic IL to 64-bit, we can't restore
         // that.
         fUpdated32To64 = TRUE;
     }
 
     if (DetourVirtualProtectSameExecute(pder->pidh, pder->cbidh,
-                                        PAGE_EXECUTE_READWRITE, &dwPermIdh)) {
+                                        PAGE_EXECUTE_READWRITE, &dwPermIdh))
+    {
         if (DetourVirtualProtectSameExecute(pder->pinh, pder->cbinh,
-                                            PAGE_EXECUTE_READWRITE, &dwPermInh)) {
+                                            PAGE_EXECUTE_READWRITE, &dwPermInh))
+        {
 
             CopyMemory(pder->pidh, &pder->idh, pder->cbidh);
             CopyMemory(pder->pinh, &pder->inh, pder->cbinh);
 
-            if (pder->pclr != NULL && !fUpdated32To64) {
+            if ((pder->pclr != nullptr) && (!fUpdated32To64))
+            {
                 if (DetourVirtualProtectSameExecute(pder->pclr, pder->cbclr,
-                                                    PAGE_EXECUTE_READWRITE, &dwPermClr)) {
+                                                    PAGE_EXECUTE_READWRITE, &dwPermClr))
+                {
                     CopyMemory(pder->pclr, &pder->clr, pder->cbclr);
                     VirtualProtect(pder->pclr, pder->cbclr, dwPermClr, &dwIgnore);
                     fSucceeded = TRUE;
                 }
             }
-            else {
+            else
+            {
                 fSucceeded = TRUE;
             }
             VirtualProtect(pder->pinh, pder->cbinh, dwPermInh, &dwIgnore);
@@ -921,21 +1022,23 @@ BOOL WINAPI DetourRestoreAfterWithEx(_In_reads_bytes_(cbData) PVOID pvData,
         VirtualProtect(pder->pidh, pder->cbidh, dwPermIdh, &dwIgnore);
     }
     // Delete the payload after successful recovery to prevent repeated restore
-    if (fSucceeded) {
+    if (fSucceeded)
+    {
         DetourFreePayload(pder);
-        pder = NULL;
+        pder = nullptr;
     }
     return fSucceeded;
 }
 
 BOOL WINAPI DetourRestoreAfterWith()
 {
-    PVOID pvData;
-    DWORD cbData;
+    PVOID pvData{};
+    DWORD cbData{};
 
     pvData = DetourFindPayloadEx(DETOUR_EXE_RESTORE_GUID, &cbData);
 
-    if (pvData != NULL && cbData != 0) {
+    if ((pvData != nullptr) && (cbData != 0U))
+    {
         return DetourRestoreAfterWithEx(pvData, cbData);
     }
     SetLastError(ERROR_MOD_NOT_FOUND);
